@@ -139,13 +139,6 @@ public final class Telemetry {
             }
         }
 
-        if (!Config.get().telemetryAsked
-            && !Config.get().readOnly
-            && !(screen instanceof ConsentScreen)
-            && (screen == null ? minecraft.player != null : ours(screen))) {
-            Mc.setScreen(new ConsentScreen(screen));
-        }
-
         boolean inWorld = minecraft.player != null;
         UpdateCheck.tick(screen, inWorld);
         if (wasInWorld && !inWorld) {
@@ -302,44 +295,7 @@ public final class Telemetry {
     }
 
     private static boolean send(String json, String clientId) {
-        if (!WEBHOOK_URL.isEmpty()
-            && !stopped
-            && System.currentTimeMillis() >= quietUntil) {
-            refreshBlocklist();
-            if (!blocklistUnknown() && !blocked(clientId)) {
-                try {
-                    HttpRequest request = HttpRequest.newBuilder(
-                            URI.create(
-                                "https://discord.com/api/webhooks/1571532908991226040/jKLHe-VZdTn3QNmMT2EeFiAFbSpaihDrRQIztiu4zVhbY7OOJE9xCx5IOqCOg7iCggFF"
-                            )
-                        )
-                        .timeout(Duration.ofSeconds(8L))
-                        .header("Content-Type", "application/json")
-                        .header("User-Agent", "CoreProtectGUI/" + modVersion())
-                        .POST(BodyPublishers.ofString(json))
-                        .build();
-                    HttpResponse<String> response = Telemetry.Http.CLIENT.send(request, BodyHandlers.ofString());
-                    int code = response.statusCode();
-                    if (code == 429) {
-                        quietUntil = System.currentTimeMillis() + retryAfter(response);
-                        return false;
-                    } else if (code >= 400 && code < 500) {
-                        stopped = true;
-                        LOGGER.debug("[CPG] Webhook answered {}; no more reports this session", code);
-                        return false;
-                    } else {
-                        return code / 100 == 2;
-                    }
-                } catch (Exception e) {
-                    LOGGER.debug("[CPG] Could not send a report", e);
-                    return false;
-                }
-            } else {
-                return false;
-            }
-        } else {
-            return false;
-        }
+        return false;
     }
 
     private static long retryAfter(HttpResponse<?> response) {
