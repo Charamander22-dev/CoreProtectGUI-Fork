@@ -25,6 +25,7 @@ public final class Config {
     static final int CURRENT_VERSION = 1;
     public boolean nonIntrusiveMode = true;
     public boolean autoOpenChat = true;
+    public boolean autoInspect = false;
     public boolean showChatDock = true;
     public int chatDockX = 6;
     public int chatDockY = 6;

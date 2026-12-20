@@ -10,7 +10,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public final class RadiusPickScreen extends DialogScreen {
-    private static final int[] PRESETS = new int[]{5, 10, 25, 50, 75, 100};
+    private static final int[] PRESETS = new int[]{5, 10, 25, 30, 50, 75, 100};
     private static final int[] STEPS = new int[]{1, 5, 25};
     private static final int MAX_WIDTH = 320;
     private static final int PRESET_COLUMNS = 2;

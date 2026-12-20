@@ -113,6 +113,8 @@
 	"cpg.settings.non_intrusive.tooltip": "Keep CoreProtect output in chat and never blind the screen with full-screen blur.",
 	"cpg.settings.auto_open_chat": "Open chat on lookup",
 	"cpg.settings.auto_open_chat.tooltip": "In non-intrusive mode, automatically open Chat so the floating CoreProtect dock appears without blinding you.",
+	"cpg.settings.auto_inspect": "Auto-enable /co i on join",
+	"cpg.settings.auto_inspect.tooltip": "Automatically run /co i shortly after joining a server so CoreProtect Inspector is ready immediately.",
 	"cpg.settings.chat_dock": "Show floating chat dock",
 	"cpg.settings.chat_dock.tooltip": "Show a draggable CoreProtect quick bar whenever Chat (T) is open.",
 	"cpg.settings.auto_open": "Open the window by itself",

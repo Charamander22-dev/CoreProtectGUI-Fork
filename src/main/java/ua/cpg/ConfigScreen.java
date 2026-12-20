@@ -206,6 +206,7 @@ public final class ConfigScreen extends Screen {
         Config config = Config.get();
         this.addToggle("cpg.settings.non_intrusive", () -> config.nonIntrusiveMode, value -> config.nonIntrusiveMode = value);
         this.addToggle("cpg.settings.auto_open_chat", () -> config.autoOpenChat, value -> config.autoOpenChat = value);
+        this.addToggle("cpg.settings.auto_inspect", () -> config.autoInspect, value -> config.autoInspect = value);
         this.addToggle("cpg.settings.chat_dock", () -> config.showChatDock, value -> config.showChatDock = value);
         this.addToggle("cpg.settings.auto_open", () -> config.autoOpen, value -> config.autoOpen = value);
         this.addToggle("cpg.settings.animations", () -> config.animations, value -> config.animations = value);

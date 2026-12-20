@@ -51,6 +51,9 @@ public final class CoreProtectGui {
     private static final int RESULT_WAIT_TICKS = 200;
     private static int expectingResultTicks;
     private static int ignoreStatusTicks;
+    private static boolean inspectorEnabled;
+    private static String autoInspectServer;
+    private static int autoInspectDelay;
     private static String expectedCommand = "";
     private static List<String> replyLines;
     private static boolean bareReply;
@@ -107,6 +110,10 @@ public final class CoreProtectGui {
 
     public static boolean isNonIntrusive() {
         return Config.get().nonIntrusiveMode;
+    }
+
+    public static boolean isInspectorEnabled() {
+        return inspectorEnabled;
     }
 
     public static int lastRowCount() {
@@ -328,6 +335,12 @@ public final class CoreProtectGui {
                 }
 
                 if (CoProtParser.isStatusLine(cleaned)) {
+                    String statusBody = CoProtParser.statusBody(cleaned);
+                    if ("Inspector now enabled.".equals(statusBody)) {
+                        inspectorEnabled = true;
+                    } else if ("Inspector now disabled.".equals(statusBody)) {
+                        inspectorEnabled = false;
+                    }
                     if (expectingResultTicks > 0) {
                         collectReply(Names.status(cleaned));
                         return false;
@@ -613,6 +626,26 @@ public final class CoreProtectGui {
 
         if (ignoreStatusTicks > 0) {
             ignoreStatusTicks--;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.getConnection() == null) {
+            inspectorEnabled = false;
+            autoInspectServer = null;
+            autoInspectDelay = 0;
+        } else if (Config.get().autoInspect) {
+            String srv = currentServer();
+            if (autoInspectServer == null || !autoInspectServer.equals(srv)) {
+                if (++autoInspectDelay >= 40) {
+                    autoInspectServer = srv;
+                    autoInspectDelay = 0;
+                    if (!inspectorEnabled) {
+                        mc.getConnection().sendCommand("co i");
+                    }
+                }
+            }
+        } else {
+            autoInspectDelay = 0;
         }
 
         if ((replyLines != null || bareReply) && ++replyIdleTicks > (bareReply ? 3 : 40)) {

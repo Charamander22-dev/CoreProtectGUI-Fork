@@ -25,7 +25,7 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     private static final String[] TAB_NAMES = {"Rows", "Lookup", "RB / RS", "Tools"};
     private static final List<String> TIMES = List.of("5m", "10m", "30m", "1h", "3h", "6h", "12h", "1d", "3d", "7d", "30d");
-    private static final List<String> RADII = List.of("2", "5", "10", "25", "50", "75", "100", "#global", "#worldedit");
+    private static final List<String> RADII = List.of("2", "5", "10", "25", "30", "50", "75", "100", "#global", "#worldedit");
     private static final List<String> ACTIONS = List.of(
         "",
         "block", "+block", "-block",
@@ -518,17 +518,36 @@ public final class ChatDockOverlay extends AbstractWidget {
     }
 
     private void buildToolsTabPills(int x, int bodyY, int avail, int gap) {
+        Config cfg = Config.get();
         int r1 = bodyY + 4;
         int ah = 18;
         int w = (avail - gap * 2) / 3;
         int w3 = avail - (w * 2 + gap * 2);
         int bx = x + 4;
 
-        this.pills.add(new Pill("Inspect (/co i)", "Toggle CoreProtect Inspector", bx, r1, w, ah, 0xFF2D4A68, () -> sendCommand("co i")));
+        boolean inspOn = CoreProtectGui.isInspectorEnabled();
+        this.pills.add(new Pill(
+            inspOn ? "Inspect: ON" : "Inspect (/co i)",
+            "Toggle CoreProtect Inspector (/co i)",
+            bx, r1, w, ah, inspOn ? 0xFF1F6F50 : 0xFF2D4A68, () -> sendCommand("co i")
+        ));
         bx += w + gap;
-        this.pills.add(new Pill("Near (/co near)", "Lookup nearby block changes", bx, r1, w, ah, 0xFF2D4A68, () -> sendCommand("co near")));
+        this.pills.add(new Pill(
+            cfg.autoInspect ? "Auto /co i: ON" : "Auto /co i: OFF",
+            cfg.autoInspect
+                ? "Auto /co i on join: ON\nAutomatically runs /co i when joining a server.\nClick to disable."
+                : "Auto /co i on join: OFF\nClick to automatically run /co i when joining a server.",
+            bx, r1, w, ah, cfg.autoInspect ? 0xFF1F6F50 : 0xFF3A4454,
+            () -> {
+                cfg.autoInspect = !cfg.autoInspect;
+                cfg.save();
+                if (cfg.autoInspect && !CoreProtectGui.isInspectorEnabled()) {
+                    sendCommand("co i");
+                }
+            }
+        ));
         bx += w + gap;
-        this.pills.add(new Pill("Status", "Run /co status in chat", bx, r1, w3, ah, 0xFF2D3542, () -> sendCommand("co status")));
+        this.pills.add(new Pill("Near (/co near)", "Lookup nearby block changes", bx, r1, w3, ah, 0xFF2D4A68, () -> sendCommand("co near")));
 
         int r2 = r1 + 22;
         bx = x + 4;
@@ -536,7 +555,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         bx += w + gap;
         this.pills.add(new Pill("Commands", "Open all CoreProtect commands", bx, r2, w, ah, 0xFF2D3542, () -> Mc.setScreen(new CommandsScreen(this.parent))));
         bx += w + gap;
-        this.pills.add(new Pill("Settings", "Open CoreProtectGUI settings", bx, r2, w3, ah, 0xFF2D3542, () -> Mc.setScreen(new ConfigScreen(this.parent))));
+        this.pills.add(new Pill("Status", "Run /co status in chat", bx, r2, w3, ah, 0xFF2D3542, () -> sendCommand("co status")));
     }
 
     private String currentSelectedActor(Lookup lookup) {
