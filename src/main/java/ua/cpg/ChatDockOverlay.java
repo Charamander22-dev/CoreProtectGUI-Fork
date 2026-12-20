@@ -475,10 +475,46 @@ public final class ChatDockOverlay extends AbstractWidget {
                 }
 
                 int footerY = listTop + 2 + visible * ROW_H + 1;
-                String hint = list.size() > MAX_VISIBLE_ROWS
-                    ? ("Scroll " + (this.scrollOffset + 1) + "-" + Math.min(list.size(), this.scrollOffset + visible) + "/" + list.size() + " · User=Copy · L=Lookup · Prev=#preview · RB/RS=Fill")
-                    : "Hover any button for command · LClick/RClick Time & Rad to change";
-                graphics.text(font, font.plainSubstrByWidth(hint, w - 10), x + 5, footerY, 0xFF7B8794, false);
+                if (lookup.totalPages() > 1) {
+                    int cur = lookup.currentPage();
+                    int tot = lookup.totalPages();
+                    String prevPageCmd = cur > 1 ? lookup.commandForPage(cur - 1) : null;
+                    String nextPageCmd = cur < tot ? lookup.commandForPage(cur + 1) : null;
+                    if (prevPageCmd == null && cur > 1) prevPageCmd = "co l " + (cur - 1);
+                    if (nextPageCmd == null && cur < tot) nextPageCmd = "co l " + (cur + 1);
+                    String prevClean = prevPageCmd != null ? prevPageCmd.replaceFirst("^/+", "") : null;
+                    String nextClean = nextPageCmd != null ? nextPageCmd.replaceFirst("^/+", "") : null;
+
+                    int navX = x + w - 42;
+                    if (prevClean != null) {
+                        Pill pPrevPage = new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 11, 0xFF283447, () -> {
+                            this.scrollOffset = 0;
+                            sendCommand(prevClean);
+                        });
+                        this.rowPills.add(pPrevPage);
+                        boolean hit = pPrevPage.hit(mouseX, mouseY);
+                        drawPill(graphics, font, pPrevPage, hit);
+                        if (hit) hoveredTip = pPrevPage.tooltip;
+                    }
+                    if (nextClean != null) {
+                        Pill pNextPage = new Pill(">", "Next page (" + (cur + 1) + "/" + tot + ")\n/" + nextClean, navX + 20, footerY - 1, 18, 11, 0xFF283447, () -> {
+                            this.scrollOffset = 0;
+                            sendCommand(nextClean);
+                        });
+                        this.rowPills.add(pNextPage);
+                        boolean hit = pNextPage.hit(mouseX, mouseY);
+                        drawPill(graphics, font, pNextPage, hit);
+                        if (hit) hoveredTip = pNextPage.tooltip;
+                    }
+
+                    String hint = "Page " + cur + "/" + tot + " · Hover buttons for commands · LClick/RClick Time & Rad";
+                    graphics.text(font, font.plainSubstrByWidth(hint, w - 52), x + 5, footerY, 0xFF8BE9FD, false);
+                } else {
+                    String hint = list.size() > MAX_VISIBLE_ROWS
+                        ? ("Scroll " + (this.scrollOffset + 1) + "-" + Math.min(list.size(), this.scrollOffset + visible) + "/" + list.size() + " · User=Copy · L=Lookup · Prev=#preview · RB/RS=Fill")
+                        : "Hover any button for command · LClick/RClick Time & Rad to change";
+                    graphics.text(font, font.plainSubstrByWidth(hint, w - 10), x + 5, footerY, 0xFF7B8794, false);
+                }
             }
         }
 
