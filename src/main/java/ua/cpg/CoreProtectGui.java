@@ -110,11 +110,12 @@ public final class CoreProtectGui {
     }
 
     public static int lastRowCount() {
-        return lastFinished != null ? lastFinished.rows().size() : 0;
+        Lookup cur = lastLookup();
+        return cur != null ? cur.rows().size() : 0;
     }
 
     public static Lookup lastLookup() {
-        return lastFinished;
+        return capturing != null ? capturing : lastFinished;
     }
 
     public static void openLastOrHistory() {
@@ -628,7 +629,7 @@ public final class CoreProtectGui {
                     finish();
                 }
             } else {
-                if (++idleTicks > 60) {
+                if (++idleTicks > 10) {
                     finish();
                 }
             }
@@ -681,6 +682,8 @@ public final class CoreProtectGui {
             } else if (host.screen() == null || asked) {
                 host.openTable(lookup, ViewMode.LIST);
             }
+        } else if (isNonIntrusive() && Config.get().autoOpenChat && Config.get().showChatDock && host.screen() == null) {
+            Mc.setScreen(new ChatScreen("", false));
         }
     }
 
