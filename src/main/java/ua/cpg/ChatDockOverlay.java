@@ -10,7 +10,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -47,9 +49,19 @@ public final class ChatDockOverlay extends AbstractWidget {
         "username"
     );
 
-    private record Pill(String label, String tooltip, int x, int y, int w, int h, int accent, Runnable leftAction, Runnable rightAction) {
-        Pill(String label, String tooltip, int x, int y, int w, int h, int accent, Runnable leftAction) {
-            this(label, tooltip, x, y, w, h, accent, leftAction, leftAction);
+    private enum Tone {
+        NORMAL,
+        ACTIVE,
+        ACCENT,
+        DANGER,
+        SUCCESS,
+        TAB_ON,
+        TAB_OFF
+    }
+
+    private record Pill(String label, String tooltip, int x, int y, int w, int h, Tone tone, Runnable leftAction, Runnable rightAction) {
+        Pill(String label, String tooltip, int x, int y, int w, int h, Tone tone, Runnable leftAction) {
+            this(label, tooltip, x, y, w, h, tone, leftAction, leftAction);
         }
 
         boolean hit(double mx, double my) {
@@ -192,13 +204,13 @@ public final class ChatDockOverlay extends AbstractWidget {
         int y = this.getY();
         int dockW = this.getWidth();
 
-        // Header buttons: [ChatPop] [Quiet] [⚙] [-]
+        // Header buttons: [/co i] [ChatPop] [Quiet] [⚙] [-]
         int collapseW = 14;
-        int collapseX = x + dockW - collapseW - 3;
+        int collapseX = x + dockW - collapseW - 4;
         this.pills.add(new Pill(
-            cfg.chatDockCollapsed ? "+" : "-",
+            cfg.chatDockCollapsed ? "+" : "−",
             cfg.chatDockCollapsed ? "Expand CoreProtect dock" : "Collapse CoreProtect dock",
-            collapseX, y + 2, collapseW, 14, 0xFF3A4454,
+            collapseX, y + 3, collapseW, 13, Tone.NORMAL,
             () -> {
                 cfg.chatDockCollapsed = !cfg.chatDockCollapsed;
                 cfg.save();
@@ -210,7 +222,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "⚙",
             "Open CoreProtectGUI Settings",
-            gearX, y + 2, gearW, 14, 0xFF3A4454,
+            gearX, y + 3, gearW, 13, Tone.NORMAL,
             () -> Mc.setScreen(new ConfigScreen(this.parent))
         ));
 
@@ -222,7 +234,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             cfg.nonIntrusiveMode
                 ? "Non-Intrusive Mode: ON (never blurs screen)\nClick for classic Auto-Open"
                 : "Auto-Open Mode: ON\nClick for Non-Intrusive Mode",
-            quietX, y + 2, quietW, 14, cfg.nonIntrusiveMode ? 0xFF1F6F50 : 0xFF9C5B19,
+            quietX, y + 3, quietW, 13, cfg.nonIntrusiveMode ? Tone.SUCCESS : Tone.DANGER,
             () -> {
                 cfg.nonIntrusiveMode = !cfg.nonIntrusiveMode;
                 cfg.save();
@@ -235,7 +247,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             popLabel,
             cfg.autoOpenChat ? "Open Chat on lookup: ON" : "Open Chat on lookup: OFF",
-            popX, y + 2, popW, 14, cfg.autoOpenChat ? 0xFF235789 : 0xFF3A4454,
+            popX, y + 3, popW, 13, cfg.autoOpenChat ? Tone.ACCENT : Tone.NORMAL,
             () -> {
                 cfg.autoOpenChat = !cfg.autoOpenChat;
                 cfg.save();
@@ -249,7 +261,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             inspOn ? "i:ON" : "/co i",
             (inspOn ? "Inspector: ON\n" : "Inspector: OFF\n")
                 + "LClick: Toggle /co i\nRClick: Auto /co i on join (" + (cfg.autoInspect ? "ON" : "OFF") + ")",
-            coIX, y + 2, coIW, 14, inspOn ? 0xFF1F6F50 : (cfg.autoInspect ? 0xFF2E5470 : 0xFF3A4454),
+            coIX, y + 3, coIW, 13, inspOn ? Tone.SUCCESS : (cfg.autoInspect ? Tone.ACCENT : Tone.NORMAL),
             () -> sendCommand("co i"),
             () -> {
                 cfg.autoInspect = !cfg.autoInspect;
@@ -265,7 +277,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             return;
         }
 
-        // Tab Bar: Rows | Lookup | Rollback | Tools
+        // Tab Bar: Rows | Lookup | RB / RS | Tools
         int ty = y + HEADER_H + 2;
         int gap = 3;
         int avail = dockW - 8;
@@ -276,8 +288,8 @@ public final class ChatDockOverlay extends AbstractWidget {
             int idx = i;
             int w = (i == TAB_NAMES.length - 1) ? (x + dockW - 4 - tx) : tabW;
             String lbl = (i == 0 && rows > 0) ? ("Rows (" + rows + ")") : TAB_NAMES[i];
-            int accent = (activeTab == i) ? 0xFF1E6A8A : 0xFF242C38;
-            this.pills.add(new Pill(lbl, "Switch to " + TAB_NAMES[i] + " tab", tx, ty, w, 15, accent, () -> {
+            Tone tone = (activeTab == i) ? Tone.TAB_ON : Tone.TAB_OFF;
+            this.pills.add(new Pill(lbl, "Switch to " + TAB_NAMES[i] + " tab", tx, ty, w, 15, tone, () -> {
                 activeTab = idx;
                 this.scrollOffset = 0;
                 this.playerDropdownOpen = false;
@@ -305,7 +317,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Time: " + activeTime(),
             "Duration (t:" + activeTime() + ")\nLClick: Next (" + cycle(TIMES, activeTime(), 1) + ")\nRClick: Prev (" + cycle(TIMES, activeTime(), -1) + ")",
-            px, y, w1, ph, 0xFF283447,
+            px, y, w1, ph, Tone.NORMAL,
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), 1); cfg.save(); },
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), -1); cfg.save(); }
         ));
@@ -314,7 +326,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Rad: " + activeRadius(),
             "Radius (r:" + activeRadius() + ", small 2..100 or #global)\nLClick: Next (" + cycle(RADII, activeRadius(), 1) + ")\nRClick: Prev (" + cycle(RADII, activeRadius(), -1) + ")",
-            px, y, w1, ph, 0xFF283447,
+            px, y, w1, ph, Tone.NORMAL,
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), 1); cfg.save(); },
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), -1); cfg.save(); }
         ));
@@ -325,7 +337,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Act: " + (activeAction().isEmpty() ? "all" : activeAction()),
             "Action filter\nLClick: Next (" + (nextA.isEmpty() ? "all" : nextA) + ")\nRClick: Prev (" + (prevA.isEmpty() ? "all" : prevA) + ")",
-            px, y, w1, ph, 0xFF283447,
+            px, y, w1, ph, Tone.NORMAL,
             () -> { cfg.dockAction = nextA; cfg.save(); },
             () -> { cfg.dockAction = prevA; cfg.save(); }
         ));
@@ -337,7 +349,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             prevOn
                 ? "#preview toggle: ON\nRollback & Restore will append #preview (safe client-side preview)"
                 : "#preview toggle: OFF\nRollback & Restore will build real commands (still fills chat first)",
-            px, y, w4, ph, prevOn ? 0xFF235789 : 0xFF3A4454,
+            px, y, w4, ph, prevOn ? Tone.ACCENT : Tone.NORMAL,
             () -> { cfg.dockPreview = !cfg.dockPreview; cfg.save(); }
         ));
     }
@@ -381,7 +393,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             "LClick: Copy /" + rbCmd + "\nRClick: Copy /" + rsCmd,
             "Open full CoreProtect table window"
         };
-        int[] accents = {0xFF3E4C63, 0xFF2A5B84, prev ? 0xFF235789 : 0xFF7A2E2E, prev ? 0xFF1F6F50 : 0xFF265C3A, 0xFF3A4454, 0xFF2D3542};
+        Tone[] accents = {Tone.NORMAL, Tone.ACCENT, prev ? Tone.ACCENT : Tone.DANGER, prev ? Tone.SUCCESS : Tone.SUCCESS, Tone.NORMAL, Tone.NORMAL};
         Runnable[] lefts = {
             () -> { if (!target.isEmpty()) copyText(target); },
             () -> sendCommand(lookupCmd),
@@ -410,15 +422,15 @@ public final class ChatDockOverlay extends AbstractWidget {
             int pw = (avail - gap * 2) / 3;
             int pw3 = avail - (pw * 2 + gap * 2);
             int px = x + 4;
-            this.pills.add(new Pill("Apply (/co apply)", "Apply active #preview rollback/restore\nLClick: Fill /co apply (no autosend)\nRClick: Run /co apply", px, nextY, pw, 15, 0xFF215E40,
+            this.pills.add(new Pill("Apply (/co apply)", "Apply active #preview rollback/restore\nLClick: Fill /co apply (no autosend)\nRClick: Run /co apply", px, nextY, pw, 15, Tone.SUCCESS,
                 () -> Mc.setScreen(new ChatScreen("/co apply", false)),
                 () -> sendCommand("co apply")));
             px += pw + gap;
-            this.pills.add(new Pill("Cancel (/co cancel)", "Cancel active #preview\nLClick: Run /co cancel\nRClick: Fill in chat", px, nextY, pw, 15, 0xFF5C2B2B,
+            this.pills.add(new Pill("Cancel (/co cancel)", "Cancel active #preview\nLClick: Run /co cancel\nRClick: Fill in chat", px, nextY, pw, 15, Tone.DANGER,
                 () -> sendCommand("co cancel"),
                 () -> Mc.setScreen(new ChatScreen("/co cancel", false))));
             px += pw + gap;
-            this.pills.add(new Pill("Undo (/co undo)", "Undo last rollback/restore\nLClick: Fill /co undo (no autosend)\nRClick: Run /co undo", px, nextY, pw3, 15, 0xFF4B3D28,
+            this.pills.add(new Pill("Undo (/co undo)", "Undo last rollback/restore\nLClick: Fill /co undo (no autosend)\nRClick: Run /co undo", px, nextY, pw3, 15, Tone.NORMAL,
                 () -> Mc.setScreen(new ChatScreen("/co undo", false)),
                 () -> sendCommand("co undo")));
             nextY += 20;
@@ -438,13 +450,13 @@ public final class ChatDockOverlay extends AbstractWidget {
 
             int navX = x + this.getWidth() - 56;
             if (prevClean != null) {
-                this.pills.add(new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 12, 0xFF283447, () -> {
+                this.pills.add(new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 12, Tone.NORMAL, () -> {
                     this.scrollOffset = 0;
                     sendCommand(prevClean);
                 }));
             }
             if (nextClean != null) {
-                this.pills.add(new Pill(">", "Next page (" + (cur + 1) + "/" + tot + ")\n/" + nextClean, navX + 20, footerY - 1, 18, 12, 0xFF283447, () -> {
+                this.pills.add(new Pill(">", "Next page (" + (cur + 1) + "/" + tot + ")\n/" + nextClean, navX + 20, footerY - 1, 18, 12, Tone.NORMAL, () -> {
                     this.scrollOffset = 0;
                     sendCommand(nextClean);
                 }));
@@ -506,7 +518,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             this.playerDropdownOpen ? "^" : "v",
             "Pick from online & recent players",
-            dropBtnX, y, dropBtnW, 17, this.playerDropdownOpen ? 0xFF1E6A8A : 0xFF283447,
+            dropBtnX, y, dropBtnW, 17, this.playerDropdownOpen ? Tone.ACCENT : Tone.NORMAL,
             () -> {
                 this.playerDropdownOpen = !this.playerDropdownOpen;
                 this.dropdownScroll = 0;
@@ -515,7 +527,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "×",
             "Clear target player (set to Any)",
-            dropBtnX + dropBtnW + gap, y, clearBtnW, 17, 0xFF4A2B2B,
+            dropBtnX + dropBtnW + gap, y, clearBtnW, 17, Tone.DANGER,
             () -> {
                 selectedPlayer = "";
                 this.playerDropdownOpen = false;
@@ -532,7 +544,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Time: " + activeTime(),
             "Duration (t:" + activeTime() + ")\nLClick: Next (" + cycle(TIMES, activeTime(), 1) + ")\nRClick: Prev (" + cycle(TIMES, activeTime(), -1) + ")",
-            px, py, w1, ph, 0xFF283447,
+            px, py, w1, ph, Tone.NORMAL,
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), 1); cfg.save(); },
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), -1); cfg.save(); }
         ));
@@ -541,7 +553,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Rad: " + activeRadius(),
             "Radius (r:" + activeRadius() + ", small 2..100 or #global)\nLClick: Next (" + cycle(RADII, activeRadius(), 1) + ")\nRClick: Prev (" + cycle(RADII, activeRadius(), -1) + ")",
-            px, py, w1, ph, 0xFF283447,
+            px, py, w1, ph, Tone.NORMAL,
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), 1); cfg.save(); },
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), -1); cfg.save(); }
         ));
@@ -552,7 +564,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Act: " + (activeAction().isEmpty() ? "all" : activeAction()),
             "Action filter\nLClick: Next (" + (nextA.isEmpty() ? "all" : nextA) + ")\nRClick: Prev (" + (prevA.isEmpty() ? "all" : prevA) + ")",
-            px, py, w3, ph, 0xFF283447,
+            px, py, w3, ph, Tone.NORMAL,
             () -> { cfg.dockAction = nextA; cfg.save(); },
             () -> { cfg.dockAction = prevA; cfg.save(); }
         ));
@@ -568,13 +580,13 @@ public final class ChatDockOverlay extends AbstractWidget {
         int w4 = avail - (w * 3 + gap * 3);
         int bx = x + 4;
 
-        this.pills.add(new Pill("Run Lookup", "Run /" + cmd, bx, ay, w, ah, 0xFF1E6A8A, () -> sendCommand(cmd)));
+        this.pills.add(new Pill("Run Lookup", "Run /" + cmd, bx, ay, w, ah, Tone.ACCENT, () -> sendCommand(cmd)));
         bx += w + gap;
-        this.pills.add(new Pill("Fill Chat", "Open chat with /" + cmd, bx, ay, w, ah, 0xFF2D4A68, () -> Mc.setScreen(new ChatScreen("/" + cmd, false))));
+        this.pills.add(new Pill("Fill Chat", "Open chat with /" + cmd, bx, ay, w, ah, Tone.NORMAL, () -> Mc.setScreen(new ChatScreen("/" + cmd, false))));
         bx += w + gap;
-        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, ay, w, ah, 0xFF3A4454, () -> copyText("/" + cmd)));
+        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, ay, w, ah, Tone.NORMAL, () -> copyText("/" + cmd)));
         bx += w + gap;
-        this.pills.add(new Pill("Full Form", "Open full Lookup GUI prefilled", bx, ay, w4, ah, 0xFF2D3542,
+        this.pills.add(new Pill("Full Form", "Open full Lookup GUI prefilled", bx, ay, w4, ah, Tone.NORMAL,
             () -> Mc.setScreen(new LookupScreen(this.parent).prefill(selectedPlayer, activeTime(), activeRadius()))));
     }
 
@@ -596,7 +608,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Mode: " + (restoreMode ? "RS" : "RB"),
             "Active mode: " + modeName + " (/co " + verb + ")\nClick to switch between Rollback & Restore",
-            bx, r1, w, ah, restoreMode ? 0xFF265C3A : 0xFF7A2E2E,
+            bx, r1, w, ah, restoreMode ? Tone.SUCCESS : Tone.DANGER,
             () -> restoreMode = !restoreMode
         ));
         bx += w + gap;
@@ -604,7 +616,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             prev ? "#preview: ON" : "#preview: OFF",
             prev ? "#preview toggle is ON\nClick to switch OFF" : "#preview toggle is OFF\nClick to switch ON (safe preview)",
-            bx, r1, w, ah, prev ? 0xFF235789 : 0xFF3A4454,
+            bx, r1, w, ah, prev ? Tone.ACCENT : Tone.NORMAL,
             () -> { cfg.dockPreview = !cfg.dockPreview; cfg.save(); }
         ));
         bx += w + gap;
@@ -612,25 +624,25 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             prev ? ("Preview " + (restoreMode ? "RS" : "RB")) : modeName,
             prev ? ("LClick: Run /" + cmd + "\nRClick: Fill in chat") : ("LClick: Fill /" + cmd + "\nRClick: Copy command"),
-            bx, r1, w, ah, prev ? 0xFF235789 : (restoreMode ? 0xFF265C3A : 0xFF7A2E2E),
+            bx, r1, w, ah, prev ? Tone.ACCENT : (restoreMode ? Tone.SUCCESS : Tone.DANGER),
             () -> { if (prev) sendCommand(cmd); else Mc.setScreen(new ChatScreen("/" + cmd, false)); },
             () -> { if (prev) Mc.setScreen(new ChatScreen("/" + cmd, false)); else copyText("/" + cmd); }
         ));
         bx += w + gap;
 
-        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, r1, w4, ah, 0xFF3A4454, () -> copyText("/" + cmd)));
+        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, r1, w4, ah, Tone.NORMAL, () -> copyText("/" + cmd)));
 
         int r2 = r1 + 22;
         bx = x + 4;
-        this.pills.add(new Pill("Apply", "LClick: Fill /co apply (no autosend)\nRClick: Run /co apply", bx, r2, w, ah, 0xFF215E40,
+        this.pills.add(new Pill("Apply", "LClick: Fill /co apply (no autosend)\nRClick: Run /co apply", bx, r2, w, ah, Tone.SUCCESS,
             () -> Mc.setScreen(new ChatScreen("/co apply", false)), () -> sendCommand("co apply")));
         bx += w + gap;
-        this.pills.add(new Pill("Cancel", "Run /co cancel", bx, r2, w, ah, 0xFF5C2B2B, () -> sendCommand("co cancel")));
+        this.pills.add(new Pill("Cancel", "Run /co cancel", bx, r2, w, ah, Tone.DANGER, () -> sendCommand("co cancel")));
         bx += w + gap;
-        this.pills.add(new Pill("Undo", "LClick: Fill /co undo (no autosend)\nRClick: Run /co undo", bx, r2, w, ah, 0xFF4B3D28,
+        this.pills.add(new Pill("Undo", "LClick: Fill /co undo (no autosend)\nRClick: Run /co undo", bx, r2, w, ah, Tone.NORMAL,
             () -> Mc.setScreen(new ChatScreen("/co undo", false)), () -> sendCommand("co undo")));
         bx += w + gap;
-        this.pills.add(new Pill("Full Form", "Open full " + modeName + " GUI prefilled", bx, r2, w4, ah, 0xFF2D3542,
+        this.pills.add(new Pill("Full Form", "Open full " + modeName + " GUI prefilled", bx, r2, w4, ah, Tone.NORMAL,
             () -> Mc.setScreen((restoreMode ? new RestoreScreen(this.parent) : new RollbackScreen(this.parent))
                 .prefill(selectedPlayer, activeTime(), activeRadius()))));
     }
@@ -647,7 +659,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             inspOn ? "Inspect: ON" : "Inspect (/co i)",
             "Toggle CoreProtect Inspector (/co i)",
-            bx, r1, w, ah, inspOn ? 0xFF1F6F50 : 0xFF2D4A68, () -> sendCommand("co i")
+            bx, r1, w, ah, inspOn ? Tone.SUCCESS : Tone.NORMAL, () -> sendCommand("co i")
         ));
         bx += w + gap;
         this.pills.add(new Pill(
@@ -655,7 +667,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             cfg.autoInspect
                 ? "Auto /co i on join: ON\nAutomatically runs /co i when joining a server.\nClick to disable."
                 : "Auto /co i on join: OFF\nClick to automatically run /co i when joining a server.",
-            bx, r1, w, ah, cfg.autoInspect ? 0xFF1F6F50 : 0xFF3A4454,
+            bx, r1, w, ah, cfg.autoInspect ? Tone.SUCCESS : Tone.NORMAL,
             () -> {
                 cfg.autoInspect = !cfg.autoInspect;
                 cfg.save();
@@ -665,15 +677,15 @@ public final class ChatDockOverlay extends AbstractWidget {
             }
         ));
         bx += w + gap;
-        this.pills.add(new Pill("Near (/co near)", "Lookup nearby block changes", bx, r1, w3, ah, 0xFF2D4A68, () -> sendCommand("co near")));
+        this.pills.add(new Pill("Near (/co near)", "Lookup nearby block changes", bx, r1, w3, ah, Tone.NORMAL, () -> sendCommand("co near")));
 
         int r2 = r1 + 22;
         bx = x + 4;
-        this.pills.add(new Pill("Full Table", "Open full CoreProtectGUI table", bx, r2, w, ah, 0xFF1E6A8A, CoreProtectGui::openLastOrHistory));
+        this.pills.add(new Pill("Full Table", "Open full CoreProtectGUI table", bx, r2, w, ah, Tone.ACCENT, CoreProtectGui::openLastOrHistory));
         bx += w + gap;
-        this.pills.add(new Pill("Commands", "Open all CoreProtect commands", bx, r2, w, ah, 0xFF2D3542, () -> Mc.setScreen(new CommandsScreen(this.parent))));
+        this.pills.add(new Pill("Commands", "Open all CoreProtect commands", bx, r2, w, ah, Tone.NORMAL, () -> Mc.setScreen(new CommandsScreen(this.parent))));
         bx += w + gap;
-        this.pills.add(new Pill("Status", "Run /co status in chat", bx, r2, w3, ah, 0xFF2D3542, () -> sendCommand("co status")));
+        this.pills.add(new Pill("Status", "Run /co status in chat", bx, r2, w3, ah, Tone.NORMAL, () -> sendCommand("co status")));
     }
 
     private String currentSelectedActor(Lookup lookup) {
@@ -723,24 +735,37 @@ public final class ChatDockOverlay extends AbstractWidget {
         int w = this.getWidth();
         int h = this.getHeight();
         Font font = Minecraft.getInstance().font;
+        Theme t = Theme.now();
 
-        graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xCC4CC9F0);
-        graphics.fill(x, y, x + w, y + h, 0xE2141820);
-        graphics.fill(x, y, x + w, y + HEADER_H, 0xF21C2330);
+        // Native CoreProtectGUI themed panel (Modern / Atlas / Classic / High Contrast)
+        if (t.textured()) {
+            Atlas.panel(graphics, x, y, x + w, y + h);
+        } else if (t.chrome) {
+            int rad = t.radius();
+            Draw.rounded(graphics, x - 1, y - 1, x + w + 1, y + h + 1, rad + 1, t.edge());
+            Draw.rounded(graphics, x, y, x + w, y + h, rad, t.panel);
+            graphics.fill(x + rad, y, x + w - rad, y + 1, t.highlight());
+        } else {
+            graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xCC000000);
+            graphics.fill(x, y, x + w, y + h, t.panel);
+            graphics.fill(x, y, x + w, y + 1, t.highlight());
+        }
         if (!cfg.chatDockCollapsed) {
-            graphics.fill(x, y + HEADER_H, x + w, y + HEADER_H + 1, 0x804CC9F0);
+            graphics.fill(x + 4, y + HEADER_H, x + w - 4, y + HEADER_H + 1, t.divider());
         }
 
         int rows = CoreProtectGui.lastRowCount();
         String title = "CoreProtect";
-        graphics.text(font, title, x + 5, y + 5, 0xFF4CC9F0, false);
-        String badge = rows > 0 ? ("· " + rows + " rows") : "· ready";
-        graphics.text(font, badge, x + 5 + font.width(title) + 4, y + 5, rows > 0 ? 0xFF8BE9FD : 0xFF8892A0, false);
+        graphics.text(font, title, x + 6, y + 5, t.text, t.shadow());
+        String badge = rows > 0 ? ("· " + rows) : "";
+        if (!badge.isEmpty()) {
+            graphics.text(font, badge, x + 6 + font.width(title) + 4, y + 5, t.muted, t.shadow());
+        }
 
         String hoveredTip = null;
         for (Pill p : this.pills) {
             boolean hit = p.hit(mouseX, mouseY);
-            drawPill(graphics, font, p, hit);
+            drawPill(graphics, font, t, p, hit);
             if (hit && p.tooltip != null && !p.tooltip.isEmpty()) {
                 hoveredTip = p.tooltip;
             }
@@ -749,26 +774,26 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (!cfg.chatDockCollapsed) {
             int bodyY = y + HEADER_H + TABS_H + 2;
             if (activeTab == 0) {
-                hoveredTip = renderRowsBody(graphics, font, x, bodyY, w, mouseX, mouseY, hoveredTip);
+                hoveredTip = renderRowsBody(graphics, font, t, x, bodyY, w, mouseX, mouseY, hoveredTip);
             } else if (activeTab == 1) {
-                drawPlayerInputBox(graphics, font, mouseX, mouseY);
+                drawPlayerInputBox(graphics, font, t, mouseX, mouseY);
                 String preview = "/" + buildCmd("l", selectedPlayer, false);
-                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, 0xFF8BE9FD, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, t.muted, t.shadow());
             } else if (activeTab == 2) {
-                drawPlayerInputBox(graphics, font, mouseX, mouseY);
+                drawPlayerInputBox(graphics, font, t, mouseX, mouseY);
                 String preview = "/" + buildCmd(restoreMode ? "rs" : "rb", selectedPlayer, activePreview());
-                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 92, restoreMode ? 0xFF74D680 : 0xFF8BE9FD, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 92, restoreMode ? t.added : t.muted, t.shadow());
             }
 
             if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)) {
-                renderPlayerDropdown(graphics, font, mouseX, mouseY);
+                renderPlayerDropdown(graphics, font, t, mouseX, mouseY);
                 hoveredTip = null;
             }
         }
 
         if (!cfg.chatDockCollapsed) {
             boolean gripHover = mouseX >= x + w - 14 && mouseX <= x + w && mouseY >= y + h - 14 && mouseY <= y + h;
-            graphics.text(font, "//", x + w - 11, y + h - 10, (this.resizing || gripHover) ? 0xFF4CC9F0 : 0xFF64748B, false);
+            graphics.text(font, "◢", x + w - 9, y + h - 10, (this.resizing || gripHover) ? t.accentSolid() : t.muted, false);
             if (gripHover && hoveredTip == null) {
                 hoveredTip = "Drag corner to resize dock (" + w + "px, " + maxVisibleRows() + " rows)";
             }
@@ -780,9 +805,8 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
     }
 
-    private String renderRowsBody(GuiGraphicsExtractor graphics, Font font, int x, int bodyY, int w, int mouseX, int mouseY, String hoveredTip) {
+    private String renderRowsBody(GuiGraphicsExtractor graphics, Font font, Theme t, int x, int bodyY, int w, int mouseX, int mouseY, String hoveredTip) {
         Lookup lookup = CoreProtectGui.lastLookup();
-        // Column positions (mirrors full CoProtScreen layout in compact mode)
         int actIconX = x + 6;
         int headX = actIconX + 18;
         int playerNameX = headX + 19;
@@ -791,18 +815,18 @@ public final class ChatDockOverlay extends AbstractWidget {
         int qtyRightX = x + w - 76;
         int whenRightX = x + w - 6;
 
-        // Column header bar
-        graphics.fill(x + 2, bodyY, x + w - 2, bodyY + COL_HDR_H, 0xCC1E2633);
-        graphics.text(font, "Player", playerNameX, bodyY + 2, 0xFF94A3B8, false);
-        graphics.text(font, "Item", itemNameX, bodyY + 2, 0xFF94A3B8, false);
+        // Subtle column header with hairline rule
+        graphics.fill(x + 4, bodyY + COL_HDR_H - 1, x + w - 4, bodyY + COL_HDR_H, t.rule());
+        graphics.text(font, "Player", playerNameX, bodyY + 2, t.muted, t.shadow());
+        graphics.text(font, "Item", itemNameX, bodyY + 2, t.muted, t.shadow());
         String qtyHdr = "Qty";
-        graphics.text(font, qtyHdr, qtyRightX - font.width(qtyHdr), bodyY + 2, 0xFF94A3B8, false);
+        graphics.text(font, qtyHdr, qtyRightX - font.width(qtyHdr), bodyY + 2, t.muted, t.shadow());
         String whenHdr = "When";
-        graphics.text(font, whenHdr, whenRightX - font.width(whenHdr), bodyY + 2, 0xFF94A3B8, false);
+        graphics.text(font, whenHdr, whenRightX - font.width(whenHdr), bodyY + 2, t.muted, t.shadow());
 
         int rowsTop = bodyY + COL_HDR_H + 2;
         if (lookup == null || lookup.rows().isEmpty()) {
-            graphics.text(font, "No lookup yet — click Tools -> Inspect (/co i)", x + 6, rowsTop + 5, 0xFF8892A0, false);
+            graphics.text(font, "No lookup yet — click /co i in header", x + 6, rowsTop + 5, t.muted, t.shadow());
             return hoveredTip;
         }
 
@@ -825,18 +849,16 @@ public final class ChatDockOverlay extends AbstractWidget {
 
             int actCol = ActionColours.of(e);
             if (selected) {
-                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x662563EB);
-                graphics.fill(x + 3, ry, x + 5, ry + ROW_H, 0xFF4CC9F0);
+                Draw.rounded(graphics, x + 3, ry, x + w - 3, ry + ROW_H, 2, t.hover());
+                graphics.fill(x + 3, ry + 2, x + 5, ry + ROW_H - 2, t.accentSolid());
             } else if (hovered) {
-                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
-            } else if (i % 2 == 1) {
-                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
+                Draw.rounded(graphics, x + 3, ry, x + w - 3, ry + ROW_H, 2, t.rowHover);
+            } else if (i % 2 == 1 && t.rowAlt != 0) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, t.rowAlt);
             }
 
-            // 1. Action icon (pickaxe / grass / chest / sword...)
             Icons.drawAction(graphics, e.verb(), Icons.shapeFor(e), actIconX, ry + 3, actCol, 14);
 
-            // 2. Player face (or container/creature icon)
             String actor = e.cleanActor();
             if (e.isContainer() || e.isCreature()) {
                 ItemStack cIcon = Names.containerIcon(actor);
@@ -848,16 +870,14 @@ public final class ChatDockOverlay extends AbstractWidget {
                 PlayerFaceExtractor.extractRenderState(graphics, skin, headX, ry + 2, 16);
             }
 
-            // 3. Player name
             String who = e.isCreature() ? Names.display(actor).getString() : actor;
             int maxActorW = Math.max(24, itemIconX - playerNameX - 6);
-            graphics.text(font, font.plainSubstrByWidth(who, maxActorW), playerNameX, textY, 0xFFFFFFFF, true);
+            graphics.text(font, font.plainSubstrByWidth(who, maxActorW), playerNameX, textY, t.text, t.shadow());
 
-            // 4. Item icon + Action-coloured Item name (or sign text)
             if (e.isSign()) {
-                graphics.text(font, "✎", itemIconX + 4, textY, 0xFF94A3B8, true);
+                graphics.text(font, "✎", itemIconX + 4, textY, t.muted, t.shadow());
                 int maxSignW = Math.max(30, qtyRightX - itemNameX - 6);
-                graphics.text(font, font.plainSubstrByWidth(e.signText(), maxSignW), itemNameX, textY, 0xFFE2E8F0, true);
+                graphics.text(font, font.plainSubstrByWidth(e.signText(), maxSignW), itemNameX, textY, t.text, t.shadow());
             } else {
                 ItemStack icon = row.icon();
                 if (icon != null && !icon.isEmpty()) {
@@ -865,16 +885,15 @@ public final class ChatDockOverlay extends AbstractWidget {
                 }
                 String item = row.displayName().getString();
                 int maxItemW = Math.max(30, qtyRightX - itemNameX - 18);
-                graphics.text(font, font.plainSubstrByWidth(item, maxItemW), itemNameX, textY, actCol, true);
+                graphics.text(font, font.plainSubstrByWidth(item, maxItemW), itemNameX, textY, actCol, t.shadow());
                 if (e.count() > 1) {
                     String qty = "×" + e.count();
-                    graphics.text(font, qty, qtyRightX - font.width(qty), textY, 0xFFFACC15, true);
+                    graphics.text(font, qty, qtyRightX - font.width(qty), textY, t.text, t.shadow());
                 }
             }
 
-            // 5. When (e.g. "1h 7m ago")
             String when = row.timeAgo();
-            graphics.text(font, when, whenRightX - font.width(when), textY, 0xFF94A3B8, true);
+            graphics.text(font, when, whenRightX - font.width(when), textY, t.muted, t.shadow());
 
             if (hovered && hoveredTip == null) {
                 StringBuilder tip = new StringBuilder().append(actor).append(' ').append(Names.verb(e.verb()));
@@ -889,57 +908,77 @@ public final class ChatDockOverlay extends AbstractWidget {
 
         int footerY = bodyY + COL_HDR_H + visible * ROW_H + (activePreview() ? 64 : 44);
         String hint = lookup.totalPages() > 1
-            ? ("Page " + lookup.currentPage() + "/" + lookup.totalPages() + " · Selected: " + currentSelectedActor(lookup))
-            : ("Selected: " + currentSelectedActor(lookup) + " · LClick/RClick Time & Rad");
-        graphics.text(font, font.plainSubstrByWidth(hint, w - 54), x + 5, footerY, 0xFF8BE9FD, false);
+            ? ("Page " + lookup.currentPage() + "/" + lookup.totalPages() + " · " + currentSelectedActor(lookup))
+            : ("Selected: " + currentSelectedActor(lookup));
+        graphics.text(font, font.plainSubstrByWidth(hint, w - 58), x + 6, footerY, t.muted, t.shadow());
         return hoveredTip;
     }
 
-    private static String formatAge(LogEntry e) {
-        double amt = e.amount();
-        String num = Math.abs(amt - Math.rint(amt)) < 0.05 ? String.valueOf((long)Math.rint(amt)) : String.format(java.util.Locale.ROOT, "%.1f", amt);
-        return num + e.unit();
-    }
+    private static void drawPill(GuiGraphicsExtractor graphics, Font font, Theme t, Pill p, boolean hover) {
+        int rad = t.chrome ? 3 : 0;
+        if (p.tone == Tone.TAB_ON || p.tone == Tone.TAB_OFF) {
+            boolean active = (p.tone == Tone.TAB_ON);
+            int bg = active ? t.button : (hover ? t.hoverSoft() : 0);
+            if (bg != 0) {
+                Draw.rounded(graphics, p.x, p.y, p.x + p.w, p.y + p.h, rad, bg);
+            }
+            if (active) {
+                graphics.fill(p.x + 3, p.y + p.h - 2, p.x + p.w - 3, p.y + p.h, t.accentSolid());
+            }
+            String text = font.plainSubstrByWidth(p.label, Math.max(6, p.w - 4));
+            int tx = p.x + Math.max(2, (p.w - font.width(text)) / 2);
+            int ty = p.y + (p.h - 8) / 2;
+            graphics.text(font, text, tx, ty, active ? t.text : t.muted, t.shadow());
+            return;
+        }
 
-    private static void drawPill(GuiGraphicsExtractor graphics, Font font, Pill p, boolean hover) {
-        int bg = hover ? brighten(p.accent) : p.accent;
-        graphics.fill(p.x, p.y, p.x + p.w, p.y + p.h, bg);
-        graphics.fill(p.x, p.y, p.x + p.w, p.y + 1, hover ? 0x66FFFFFF : 0x26FFFFFF);
+        int fill = switch (p.tone) {
+            case ACCENT, ACTIVE -> t.buttonActive;
+            case DANGER -> 0x44000000 | (t.removed & 0x00FFFFFF);
+            case SUCCESS -> 0x44000000 | (t.added & 0x00FFFFFF);
+            default -> t.button;
+        };
+        if (t.chrome) {
+            Draw.rounded(graphics, p.x, p.y, p.x + p.w, p.y + p.h, rad, fill);
+            if (hover) {
+                Draw.rounded(graphics, p.x, p.y, p.x + p.w, p.y + p.h, rad, t.hoverSoft());
+            }
+            graphics.fill(p.x + rad, p.y, p.x + p.w - rad, p.y + 1, t.highlight());
+        } else {
+            graphics.fill(p.x, p.y, p.x + p.w, p.y + p.h, fill);
+            if (hover) {
+                graphics.fill(p.x, p.y, p.x + p.w, p.y + p.h, t.hoverSoft());
+            }
+        }
+
+        int textCol = (p.tone == Tone.ACCENT && !t.light()) ? 0xFFFFFFFF : t.text;
         String text = font.plainSubstrByWidth(p.label, Math.max(6, p.w - 4));
-        int tw = font.width(text);
-        int tx = p.x + Math.max(2, (p.w - tw) / 2);
+        int tx = p.x + Math.max(2, (p.w - font.width(text)) / 2);
         int ty = p.y + (p.h - 8) / 2;
-        graphics.text(font, text, tx, ty, 0xFFF2F5FA, false);
+        graphics.text(font, text, tx, ty, textCol, t.shadow());
     }
 
-    private static int brighten(int argb) {
-        int a = (argb >>> 24) & 0xFF;
-        int r = Math.min(255, ((argb >>> 16) & 0xFF) + 28);
-        int g = Math.min(255, ((argb >>> 8) & 0xFF) + 28);
-        int b = Math.min(255, (argb & 0xFF) + 28);
-        return (a << 24) | (r << 16) | (g << 8) | b;
-    }
-
-    private void drawPlayerInputBox(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+    private void drawPlayerInputBox(GuiGraphicsExtractor graphics, Font font, Theme t, int mouseX, int mouseY) {
         int bx = this.playerBoxX, by = this.playerBoxY, bw = this.playerBoxW, bh = this.playerBoxH;
         boolean hov = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh;
-        int border = this.playerBoxFocused ? 0xFF4CC9F0 : (hov ? 0xFF64748B : 0xFF334155);
-        graphics.fill(bx - 1, by - 1, bx + bw + 1, by + bh + 1, border);
-        graphics.fill(bx, by, bx + bw, by + bh, this.playerBoxFocused ? 0xFF0B111A : 0xFF101722);
+        int rad = t.chrome ? 3 : 0;
+        int border = this.playerBoxFocused ? t.accentSolid() : (hov ? t.divider() : t.cellEdge());
+        Draw.rounded(graphics, bx - 1, by - 1, bx + bw + 1, by + bh + 1, rad + 1, border);
+        Draw.rounded(graphics, bx, by, bx + bw, by + bh, rad, t.light() ? 0x33FFFFFF : 0x88000000);
         String val = selectedPlayer == null ? "" : selectedPlayer;
         if (val.isEmpty() && !this.playerBoxFocused) {
-            graphics.text(font, font.plainSubstrByWidth("Player (click to type or pick v)...", bw - 8), bx + 4, by + 4, 0xFF64748B, false);
+            graphics.text(font, font.plainSubstrByWidth("Player (type or pick v)...", bw - 8), bx + 5, by + 4, t.muted, t.shadow());
         } else {
             boolean blink = this.playerBoxFocused && ((System.currentTimeMillis() / 500L) & 1L) == 0L;
             String shown = val;
             while (font.width(shown) > bw - 12 && shown.length() > 1) {
                 shown = shown.substring(1);
             }
-            graphics.text(font, shown + (blink ? "_" : ""), bx + 4, by + 4, 0xFFFFFFFF, false);
+            graphics.text(font, shown + (blink ? "_" : ""), bx + 5, by + 4, t.text, t.shadow());
         }
     }
 
-    private void renderPlayerDropdown(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+    private void renderPlayerDropdown(GuiGraphicsExtractor graphics, Font font, Theme t, int mouseX, int mouseY) {
         List<PlayerCandidate> list = playerCandidates();
         int itemH = 16;
         int maxVis = Math.min(7, list.size());
@@ -950,8 +989,9 @@ public final class ChatDockOverlay extends AbstractWidget {
         int maxScroll = Math.max(0, list.size() - maxVis);
         if (this.dropdownScroll > maxScroll) this.dropdownScroll = maxScroll;
 
-        graphics.fill(this.dropX - 1, this.dropY - 1, this.dropX + this.dropW + 1, this.dropY + this.dropH + 1, 0xFF4CC9F0);
-        graphics.fill(this.dropX, this.dropY, this.dropX + this.dropW, this.dropY + this.dropH, 0xF50F141D);
+        int rad = t.chrome ? 3 : 0;
+        Draw.rounded(graphics, this.dropX - 1, this.dropY - 1, this.dropX + this.dropW + 1, this.dropY + this.dropH + 1, rad + 1, t.edge());
+        Draw.rounded(graphics, this.dropX, this.dropY, this.dropX + this.dropW, this.dropY + this.dropH, rad, t.overlay);
 
         for (int i = 0; i < maxVis; i++) {
             int idx = this.dropdownScroll + i;
@@ -960,9 +1000,9 @@ public final class ChatDockOverlay extends AbstractWidget {
             int iy = this.dropY + 2 + i * itemH;
             boolean hov = mouseX >= this.dropX && mouseX < this.dropX + this.dropW && mouseY >= iy && mouseY < iy + itemH;
             if (hov) {
-                graphics.fill(this.dropX + 1, iy, this.dropX + this.dropW - 1, iy + itemH, 0x662563EB);
+                Draw.rounded(graphics, this.dropX + 2, iy, this.dropX + this.dropW - 2, iy + itemH, 2, t.hover());
             }
-            int tx = this.dropX + 4;
+            int tx = this.dropX + 5;
             if (!c.name.isEmpty()) {
                 PlayerSkin skin = Skins.skin(c.name);
                 PlayerFaceExtractor.extractRenderState(graphics, skin, tx, iy + 2, 12);
@@ -970,8 +1010,8 @@ public final class ChatDockOverlay extends AbstractWidget {
             }
             String label = c.name.isEmpty() ? "(Any / Clear)" : c.name;
             int tagW = font.width(c.tag) + 6;
-            graphics.text(font, font.plainSubstrByWidth(label, Math.max(30, this.dropW - (tx - this.dropX) - tagW)), tx, iy + 4, 0xFFE2E8F0, false);
-            graphics.text(font, c.tag, this.dropX + this.dropW - font.width(c.tag) - 4, iy + 4, c.tagCol, false);
+            graphics.text(font, font.plainSubstrByWidth(label, Math.max(30, this.dropW - (tx - this.dropX) - tagW)), tx, iy + 4, t.text, t.shadow());
+            graphics.text(font, c.tag, this.dropX + this.dropW - font.width(c.tag) - 5, iy + 4, c.tagCol, t.shadow());
         }
     }
 
@@ -998,6 +1038,26 @@ public final class ChatDockOverlay extends AbstractWidget {
         return true;
     }
 
+    private void restoreChatFocus() {
+        this.playerBoxFocused = false;
+        if (this.parent != null) {
+            for (GuiEventListener child : this.parent.children()) {
+                if (child instanceof EditBox box) {
+                    this.parent.setFocused(box);
+                    return;
+                }
+            }
+        }
+    }
+
+    @Override
+    public void setFocused(boolean focused) {
+        super.setFocused(focused && this.playerBoxFocused);
+        if (focused && !this.playerBoxFocused) {
+            restoreChatFocus();
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         double mx = event.x();
@@ -1013,7 +1073,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             if (rel >= 0 && idx < list.size()) {
                 selectedPlayer = list.get(idx).name;
                 this.playerDropdownOpen = false;
-                this.playerBoxFocused = false;
+                restoreChatFocus();
                 return true;
             }
         }
@@ -1037,11 +1097,12 @@ public final class ChatDockOverlay extends AbstractWidget {
             this.parent.setFocused(this);
             return true;
         }
-        this.playerBoxFocused = false;
+        restoreChatFocus();
 
         for (Pill p : this.pills) {
             if (p.hit(mx, my)) {
                 (right ? p.rightAction : p.leftAction).run();
+                restoreChatFocus();
                 return true;
             }
         }
@@ -1132,8 +1193,8 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
         int key = event.key();
         if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
-            this.playerBoxFocused = false;
             this.playerDropdownOpen = false;
+            restoreChatFocus();
             return true;
         }
         if (key == InputConstants.KEY_BACKSPACE) {
