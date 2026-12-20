@@ -29,6 +29,8 @@ public final class Config {
     public boolean showChatDock = true;
     public int chatDockX = 6;
     public int chatDockY = 6;
+    public int chatDockW = 416;
+    public int chatDockRows = 6;
     public boolean chatDockCollapsed = false;
     public String dockTime = "1h";
     public String dockRadius = "100";

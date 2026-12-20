@@ -16,12 +16,14 @@ import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
 
 public final class ChatDockOverlay extends AbstractWidget {
-    private static final int DOCK_W = 416;
+    private static final int MIN_W = 320;
+    private static final int MAX_W = 680;
+    private static final int MIN_ROWS = 3;
+    private static final int MAX_ROWS = 15;
     private static final int HEADER_H = 18;
     private static final int TABS_H = 19;
     private static final int COL_HDR_H = 13;
     private static final int ROW_H = 20;
-    private static final int MAX_VISIBLE_ROWS = 6;
 
     private static final String[] TAB_NAMES = {"Rows", "Lookup", "RB / RS", "Tools"};
     private static final List<String> TIMES = List.of("5m", "10m", "30m", "1h", "3h", "6h", "12h", "1d", "3d", "7d", "30d");
@@ -58,14 +60,19 @@ public final class ChatDockOverlay extends AbstractWidget {
     private int selectedRowIdx = 0;
     private int scrollOffset = 0;
     private boolean dragging;
+    private boolean resizing;
     private double dragOffX;
     private double dragOffY;
+    private double resizeStartX;
+    private double resizeStartY;
+    private int resizeStartW;
+    private int resizeStartRows;
 
     public ChatDockOverlay(Screen parent, int screenW, int screenH) {
         super(
-            clampX(Config.get().chatDockX, screenW),
+            clampX(Config.get().chatDockX, screenW, dockWidth(screenW)),
             clampY(Config.get().chatDockY, screenH, computeHeight()),
-            DOCK_W,
+            dockWidth(screenW),
             computeHeight(),
             Component.literal("CoreProtect Dock")
         );
@@ -73,6 +80,17 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.screenW = screenW;
         this.screenH = screenH;
         syncDefaultSelectedPlayer();
+    }
+
+    private static int dockWidth(int screenW) {
+        int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, screenW - 8));
+        int saved = Config.get().chatDockW;
+        return Math.clamp(saved <= 0 ? 416 : saved, MIN_W, maxAllowed);
+    }
+
+    private static int maxVisibleRows() {
+        int saved = Config.get().chatDockRows;
+        return Math.clamp(saved <= 0 ? 6 : saved, MIN_ROWS, MAX_ROWS);
     }
 
     private void syncDefaultSelectedPlayer() {
@@ -94,7 +112,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         return switch (activeTab) {
             case 0 -> {
                 int rows = CoreProtectGui.lastRowCount();
-                int visibleRows = Math.max(1, Math.min(rows, MAX_VISIBLE_ROWS));
+                int visibleRows = Math.max(1, Math.min(rows, maxVisibleRows()));
                 int previewStrip = activePreview() ? 20 : 0;
                 // header + tabs + col header + rows + params strip + action bar + optional preview strip + footer
                 yield HEADER_H + TABS_H + COL_HDR_H + (visibleRows * ROW_H + 6) + 20 + 20 + previewStrip + 14;
@@ -105,8 +123,8 @@ public final class ChatDockOverlay extends AbstractWidget {
         };
     }
 
-    private static int clampX(int x, int screenW) {
-        return Math.max(2, Math.min(x, Math.max(2, screenW - DOCK_W - 2)));
+    private static int clampX(int x, int screenW, int w) {
+        return Math.max(2, Math.min(x, Math.max(2, screenW - w - 2)));
     }
 
     private static int clampY(int y, int screenH, int h) {
@@ -160,10 +178,11 @@ public final class ChatDockOverlay extends AbstractWidget {
         Config cfg = Config.get();
         int x = this.getX();
         int y = this.getY();
+        int dockW = this.getWidth();
 
         // Header buttons: [ChatPop] [Quiet] [⚙] [-]
         int collapseW = 14;
-        int collapseX = x + DOCK_W - collapseW - 3;
+        int collapseX = x + dockW - collapseW - 3;
         this.pills.add(new Pill(
             cfg.chatDockCollapsed ? "+" : "-",
             cfg.chatDockCollapsed ? "Expand CoreProtect dock" : "Collapse CoreProtect dock",
@@ -218,13 +237,13 @@ public final class ChatDockOverlay extends AbstractWidget {
         // Tab Bar: Rows | Lookup | Rollback | Tools
         int ty = y + HEADER_H + 2;
         int gap = 3;
-        int avail = DOCK_W - 8;
+        int avail = dockW - 8;
         int tabW = (avail - gap * (TAB_NAMES.length - 1)) / TAB_NAMES.length;
         int tx = x + 4;
         int rows = CoreProtectGui.lastRowCount();
         for (int i = 0; i < TAB_NAMES.length; i++) {
             int idx = i;
-            int w = (i == TAB_NAMES.length - 1) ? (x + DOCK_W - 4 - tx) : tabW;
+            int w = (i == TAB_NAMES.length - 1) ? (x + dockW - 4 - tx) : tabW;
             String lbl = (i == 0 && rows > 0) ? ("Rows (" + rows + ")") : TAB_NAMES[i];
             int accent = (activeTab == i) ? 0xFF1E6A8A : 0xFF242C38;
             this.pills.add(new Pill(lbl, "Switch to " + TAB_NAMES[i] + " tab", tx, ty, w, 15, accent, () -> {
@@ -293,7 +312,7 @@ public final class ChatDockOverlay extends AbstractWidget {
     private void buildRowsTabPills(int x, int bodyY, int avail, int gap) {
         Lookup lookup = CoreProtectGui.lastLookup();
         int rowCount = lookup != null ? lookup.rows().size() : 0;
-        int visible = Math.max(1, Math.min(rowCount, MAX_VISIBLE_ROWS));
+        int visible = Math.max(1, Math.min(rowCount, maxVisibleRows()));
         String target = currentSelectedActor(lookup);
 
         // Parameter strip right inside Rows tab (Time | Rad | Act | #preview toggle)
@@ -376,7 +395,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             String prevClean = prevPageCmd != null ? prevPageCmd.replaceFirst("^/+", "") : null;
             String nextClean = nextPageCmd != null ? nextPageCmd.replaceFirst("^/+", "") : null;
 
-            int navX = x + DOCK_W - 44;
+            int navX = x + this.getWidth() - 56;
             if (prevClean != null) {
                 this.pills.add(new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 12, 0xFF283447, () -> {
                     this.scrollOffset = 0;
@@ -588,6 +607,11 @@ public final class ChatDockOverlay extends AbstractWidget {
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         Config cfg = Config.get();
+        int desiredW = dockWidth(this.screenW);
+        if (this.getWidth() != desiredW) {
+            this.setWidth(desiredW);
+            this.setX(clampX(this.getX(), this.screenW, desiredW));
+        }
         int desiredH = computeHeight();
         if (this.getHeight() != desiredH) {
             this.setHeight(desiredH);
@@ -636,6 +660,14 @@ public final class ChatDockOverlay extends AbstractWidget {
             }
         }
 
+        if (!cfg.chatDockCollapsed) {
+            boolean gripHover = mouseX >= x + w - 14 && mouseX <= x + w && mouseY >= y + h - 14 && mouseY <= y + h;
+            graphics.text(font, "//", x + w - 11, y + h - 10, (this.resizing || gripHover) ? 0xFF4CC9F0 : 0xFF64748B, false);
+            if (gripHover && hoveredTip == null) {
+                hoveredTip = "Drag corner to resize dock (" + w + "px, " + maxVisibleRows() + " rows)";
+            }
+        }
+
         if (hoveredTip != null) {
             int tipY = (y + h + 46 < this.screenH) ? (y + h + 14) : Math.max(14, y - 14);
             Draw.tooltipNow(graphics, font, Component.literal(hoveredTip), Math.min(mouseX, x + w - 120), tipY);
@@ -648,7 +680,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         int actIconX = x + 6;
         int headX = actIconX + 18;
         int playerNameX = headX + 19;
-        int itemIconX = x + 150;
+        int itemIconX = x + Math.min(200, Math.max(128, w * 36 / 100));
         int itemNameX = itemIconX + 19;
         int qtyRightX = x + w - 76;
         int whenRightX = x + w - 6;
@@ -670,9 +702,10 @@ public final class ChatDockOverlay extends AbstractWidget {
 
         List<Row> list = lookup.rows();
         this.selectedRowIdx = Math.clamp(this.selectedRowIdx, 0, list.size() - 1);
-        int maxScroll = Math.max(0, list.size() - MAX_VISIBLE_ROWS);
+        int maxVis = maxVisibleRows();
+        int maxScroll = Math.max(0, list.size() - maxVis);
         if (this.scrollOffset > maxScroll) this.scrollOffset = maxScroll;
-        int visible = Math.min(list.size(), MAX_VISIBLE_ROWS);
+        int visible = Math.min(list.size(), maxVis);
 
         for (int i = 0; i < visible; i++) {
             int idx = this.scrollOffset + i;
@@ -786,10 +819,11 @@ public final class ChatDockOverlay extends AbstractWidget {
             return false;
         }
         Lookup lookup = CoreProtectGui.lastLookup();
-        if (lookup == null || lookup.rows().size() <= MAX_VISIBLE_ROWS) {
+        int maxVis = maxVisibleRows();
+        if (lookup == null || lookup.rows().size() <= maxVis) {
             return false;
         }
-        int maxScroll = lookup.rows().size() - MAX_VISIBLE_ROWS;
+        int maxScroll = lookup.rows().size() - maxVis;
         this.scrollOffset = Math.max(0, Math.min(maxScroll, this.scrollOffset + (scrollY > 0 ? -1 : 1)));
         return true;
     }
@@ -809,6 +843,16 @@ public final class ChatDockOverlay extends AbstractWidget {
                 return true;
             }
         }
+        if (!Config.get().chatDockCollapsed
+            && mx >= this.getX() + this.getWidth() - 14 && mx <= this.getX() + this.getWidth()
+            && my >= this.getY() + this.getHeight() - 14 && my <= this.getY() + this.getHeight()) {
+            this.resizing = true;
+            this.resizeStartX = mx;
+            this.resizeStartY = my;
+            this.resizeStartW = this.getWidth();
+            this.resizeStartRows = maxVisibleRows();
+            return true;
+        }
         if (my >= this.getY() && my < this.getY() + HEADER_H) {
             this.dragging = true;
             this.dragOffX = mx - this.getX();
@@ -821,7 +865,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             if (lookup != null && !lookup.rows().isEmpty() && my >= listTop) {
                 int rel = (int)((my - listTop) / ROW_H);
                 int idx = this.scrollOffset + rel;
-                if (rel >= 0 && rel < MAX_VISIBLE_ROWS && idx < lookup.rows().size()) {
+                if (rel >= 0 && rel < maxVisibleRows() && idx < lookup.rows().size()) {
                     this.selectedRowIdx = idx;
                     String actor = lookup.rows().get(idx).entry().cleanActor();
                     if (actor != null && !actor.isBlank()) {
@@ -839,10 +883,21 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (this.resizing) {
+            Config cfg = Config.get();
+            int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, this.screenW - this.getX() - 4));
+            cfg.chatDockW = Math.clamp((int)Math.round(this.resizeStartW + (event.x() - this.resizeStartX)), MIN_W, maxAllowed);
+            int deltaRows = (int)Math.round((event.y() - this.resizeStartY) / ROW_H);
+            cfg.chatDockRows = Math.clamp(this.resizeStartRows + deltaRows, MIN_ROWS, MAX_ROWS);
+            this.setWidth(dockWidth(this.screenW));
+            this.setHeight(computeHeight());
+            this.setY(clampY(this.getY(), this.screenH, this.getHeight()));
+            return true;
+        }
         if (!this.dragging) {
             return false;
         }
-        int nx = clampX((int)Math.round(event.x() - this.dragOffX), this.screenW);
+        int nx = clampX((int)Math.round(event.x() - this.dragOffX), this.screenW, this.getWidth());
         int ny = clampY((int)Math.round(event.y() - this.dragOffY), this.screenH, this.getHeight());
         this.setX(nx);
         this.setY(ny);
@@ -851,6 +906,11 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (this.resizing) {
+            this.resizing = false;
+            Config.get().save();
+            return true;
+        }
         if (this.dragging) {
             this.dragging = false;
             Config cfg = Config.get();
