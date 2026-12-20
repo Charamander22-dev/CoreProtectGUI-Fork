@@ -1,0 +1,39 @@
+{
+	"schemaVersion": 1,
+	"id": "coreprotectgui",
+	"version": "2.0.0+26.3",
+	"name": "CoreProtectGUI",
+	"description": "Turns CoreProtect's chat output into a proper window: player heads, item icons, translated names, filters, sorting, per-player summaries, a right-click menu on every row, marks in the world, export, and a form for every command. Four looks: Classic, Modern, Atlas (an old book) and High contrast. Entirely client-side, nothing to install on the server. Anonymous statistics and error reports only if you agree.",
+	"authors": [
+		"Sbirioni"
+	],
+	"contact": {
+		"homepage": "https://modrinth.com/mod/coreprotectgui",
+		"issues": "https://discord.gg/cjXQ26kM97",
+		"discord": "https://discord.gg/cjXQ26kM97"
+	},
+	"license": "LicenseRef-CPG-NonCommercial-1.0",
+	"icon": "assets/coreprotectgui/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"ua.cpg.loader.FabricEntry"
+		],
+		"modmenu": [
+			"ua.cpg.loader.ModMenuIntegration"
+		],
+		"journeymap": [
+			"ua.cpg.JourneyMapPlugin"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.0",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*",
+		"journeymap": "*"
+	}
+}

@@ -1,0 +1,94 @@
+CoreProtectGUI Non-Commercial License, version 1.0
+Copyright (c) 2026 Sbirioni
+
+1. Definitions
+
+   "The Software" means CoreProtectGUI, including its source code, compiled
+   builds, assets and documentation.
+
+   "Commercial Advantage" means any use whose purpose or effect is monetary
+   compensation or other commercial gain for anyone, whether direct or indirect.
+   It includes, without limitation: selling the Software or access to it;
+   placing it behind a payment, subscription, donation requirement or paid rank;
+   bundling it with a paid product or service; distributing it through a channel
+   that pays the distributor for downloads, advertising or link monetisation;
+   and offering it as part of a paid server, modpack, launcher or hosting
+   service.
+
+2. Grant
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of the Software, to use, copy, modify, merge, publish and distribute it, and
+   to permit others to do so, subject to the conditions below.
+
+3. Non-Commercial Condition
+
+   The Software may not be used, distributed or made available in any way that
+   seeks or obtains Commercial Advantage.
+
+   Voluntary donations that are not required for, and grant no additional access
+   to, the Software are permitted.
+
+4. Attribution and Notices
+
+   All copies and substantial portions of the Software must retain this licence
+   text and the copyright notice above. Modified versions must state clearly
+   that they have been changed, and must not present themselves as the original.
+
+5. Same Terms for Derivatives
+
+   Any distributed work derived from the Software must be released under this
+   same licence.
+
+6. Trademarks
+
+   This licence grants no rights in any name, logo or branding. "CoreProtect" is
+   a separate project and is not covered by this licence; CoreProtectGUI is an
+   independent client-side mod and is not affiliated with, endorsed by, or
+   derived from the CoreProtect plugin or its authors.
+
+7. Termination
+
+   Any use that breaches these conditions terminates the rights granted here
+   automatically. Rights are restored once the breach is remedied.
+
+8. No Warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. THIS INCLUDES, WITHOUT
+   LIMITATION, ANY WARRANTY THAT THE SOFTWARE IS FREE OF BUGS OR DEFECTS, OR
+   THAT IT WILL FUNCTION CORRECTLY ALONGSIDE ANY OTHER MOD, PLUGIN OR SOFTWARE
+   IT IS USED WITH.
+
+9. Limitation of Liability
+
+   IN NO EVENT SHALL THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+   USE OR OTHER DEALINGS IN THE SOFTWARE. THIS INCLUDES, WITHOUT LIMITATION,
+   ANY DAMAGE OR LOSS CAUSED BY BUGS, DEFECTS OR UNEXPECTED BEHAVIOUR IN THE
+   SOFTWARE, BY ITS CONFLICT OR INCOMPATIBILITY WITH ANY OTHER MOD, PLUGIN OR
+   SOFTWARE, OR BY ANY CONSEQUENCE A USER FACES FOR HOW THEY CHOSE TO USE THE
+   SOFTWARE.
+
+10. User Responsibility
+
+   The Software is developed and maintained by a single individual, in their
+   spare time and free of charge, with no guarantee of fitness for any
+   particular server, modpack or use case. Each user is solely responsible
+   for deciding whether using the Software complies with the rules of any
+   server they play on, the terms of service of any platform they use it
+   with, and any law that applies to them. The author bears no responsibility
+   for how any user chooses to use the Software, including any use that
+   breaches such rules, terms or laws, and is not liable for any consequence
+   of that use, including but not limited to bans, account suspensions, or
+   legal action against the user.
+
+---
+
+Note: because of clause 3 this licence is not an open-source licence as defined
+by the Open Source Initiative, and it is not GPL-compatible. That is deliberate.
+If a vetted, lawyer-reviewed text with the same intent is preferred, the
+PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0/)
+covers the same ground and can replace this file.
