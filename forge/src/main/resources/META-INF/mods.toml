@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="[66,)"
+license="LicenseRef-CPG-NonCommercial-1.0"
+issueTrackerURL="https://github.com/xAstroBoy/CoreProtectGUI-Fork/issues"
+clientSideOnly=true
+
+[[mods]]
+modId="coreprotectgui"
+version="2.0.0-fork+26.3"
+displayName="CoreProtectGUI Fork"
+displayURL="https://github.com/xAstroBoy/CoreProtectGUI-Fork"
+logoFile="assets/coreprotectgui/icon.png"
+authors="Sbirioni, xAstroBoy"
+description='''
+Open-source fork of CoreProtectGUI 2.0.0+26.3 for Forge: non-intrusive Chat Dock, r:100/#global rollback & restore parity, #preview, copy/fill-chat actions, /co status fix, and telemetry removed.
+'''
+
+[[dependencies.coreprotectgui]]
+    modId="forge"
+    mandatory=true
+    versionRange="[66,)"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.coreprotectgui]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[26.3,26.4)"
+    ordering="NONE"
+    side="CLIENT"

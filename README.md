@@ -29,3 +29,9 @@ Output: `build/libs/coreprotectgui-fork-2.0.0-fork+26.3.jar`
 cd neoforge && ../gradlew build
 ```
 Output: `neoforge/build/libs/coreprotectgui-fork-2.0.0-fork+26.3-neoforge.jar`
+
+**Forge (MC 26.3):**
+```bash
+cd forge && ../gradlew build
+```
+Output: `forge/build/libs/coreprotectgui-fork-2.0.0-fork+26.3-forge.jar`

@@ -1,0 +1,78 @@
+plugins {
+    id 'java-library'
+    id 'net.minecraftforge.gradle' version '7.0.42'
+}
+
+version = '2.0.0-fork+26.3-forge'
+group = 'ua.cpg'
+
+base {
+    archivesName = 'coreprotectgui-fork'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+repositories {
+    maven { url = file('.gradle/mavenizer/repo') }
+    maven { url = 'https://libraries.minecraft.net/' }
+    maven { url = 'https://maven.minecraftforge.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.13')
+}
+
+def sharedJavaDir = layout.buildDirectory.dir('generated/sharedJava')
+
+def syncSharedSources = tasks.register('syncSharedSources', Sync) {
+    from('../src/main/java') {
+        include '**/*.java'
+        exclude 'ua/cpg/Platform.java'
+        exclude 'ua/cpg/loader/FabricEntry.java'
+        exclude 'ua/cpg/loader/ModMenuIntegration.java'
+    }
+    into sharedJavaDir
+}
+
+sourceSets {
+    stubs {
+        java {
+            srcDir '../src/stubs/java'
+            exclude 'com/terraformersmc/**'
+        }
+    }
+    main {
+        java {
+            srcDir 'src/main/java'
+            srcDir sharedJavaDir
+        }
+        resources {
+            srcDir 'src/main/resources'
+            srcDir '../src/main/resources'
+            exclude 'fabric.mod.json'
+        }
+    }
+}
+
+configurations {
+    stubsImplementation.extendsFrom implementation
+}
+
+tasks.named('compileJava', JavaCompile) {
+    dependsOn syncSharedSources
+    dependsOn tasks.named('compileStubsJava')
+    classpath = classpath + sourceSets.stubs.output
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.named('compileStubsJava', JavaCompile) {
+    classpath = sourceSets.main.compileClasspath
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.withType(ProcessResources).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
