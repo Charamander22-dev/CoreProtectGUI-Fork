@@ -6,21 +6,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
 
 public final class ChatDockOverlay extends AbstractWidget {
-    private static final int DOCK_W = 376;
+    private static final int DOCK_W = 416;
     private static final int HEADER_H = 18;
     private static final int TABS_H = 19;
-    private static final int ROW_H = 18;
+    private static final int COL_HDR_H = 13;
+    private static final int ROW_H = 20;
     private static final int MAX_VISIBLE_ROWS = 6;
 
-    private static final String[] TAB_NAMES = {"Rows", "Lookup", "Rollback", "Tools"};
+    private static final String[] TAB_NAMES = {"Rows", "Lookup", "RB / RS", "Tools"};
     private static final List<String> TIMES = List.of("5m", "10m", "30m", "1h", "3h", "6h", "12h", "1d", "3d", "7d", "30d");
     private static final List<String> RADII = List.of("2", "5", "10", "25", "50", "75", "100", "#global", "#worldedit");
     private static final List<String> ACTIONS = List.of(
@@ -50,6 +53,7 @@ public final class ChatDockOverlay extends AbstractWidget {
     private final int screenH;
     private final List<Pill> pills = new ArrayList<>();
     private static int activeTab = 0;
+    private static boolean restoreMode = false;
     private static String selectedPlayer = "";
     private int selectedRowIdx = 0;
     private int scrollOffset = 0;
@@ -92,8 +96,8 @@ public final class ChatDockOverlay extends AbstractWidget {
                 int rows = CoreProtectGui.lastRowCount();
                 int visibleRows = Math.max(1, Math.min(rows, MAX_VISIBLE_ROWS));
                 int previewStrip = activePreview() ? 20 : 0;
-                // header + tabs + rows + params strip + action bar + optional preview strip + footer
-                yield HEADER_H + TABS_H + (visibleRows * ROW_H + 6) + 20 + 20 + previewStrip + 14;
+                // header + tabs + col header + rows + params strip + action bar + optional preview strip + footer
+                yield HEADER_H + TABS_H + COL_HDR_H + (visibleRows * ROW_H + 6) + 20 + 20 + previewStrip + 14;
             }
             case 1 -> HEADER_H + TABS_H + 74;
             case 2 -> HEADER_H + TABS_H + 96;
@@ -293,7 +297,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         String target = currentSelectedActor(lookup);
 
         // Parameter strip right inside Rows tab (Time | Rad | Act | #preview toggle)
-        int paramY = bodyY + visible * ROW_H + 5;
+        int paramY = bodyY + COL_HDR_H + visible * ROW_H + 5;
         buildCompactParamsRow(x, paramY, avail, gap);
 
         // Action bar below parameter strip
@@ -461,14 +465,23 @@ public final class ChatDockOverlay extends AbstractWidget {
         buildUserParamRow(x, bodyY + 2, avail, gap);
 
         boolean prev = activePreview();
-        String rbCmd = buildCmd("rb", selectedPlayer, prev);
-        String rsCmd = buildCmd("rs", selectedPlayer, prev);
+        String verb = restoreMode ? "rs" : "rb";
+        String modeName = restoreMode ? "Restore" : "Rollback";
+        String cmd = buildCmd(verb, selectedPlayer, prev);
 
         int r1 = bodyY + 24;
         int ah = 18;
         int w = (avail - gap * 3) / 4;
         int w4 = avail - (w * 3 + gap * 3);
         int bx = x + 4;
+
+        this.pills.add(new Pill(
+            "Mode: " + (restoreMode ? "RS" : "RB"),
+            "Active mode: " + modeName + " (/co " + verb + ")\nClick to switch between Rollback & Restore",
+            bx, r1, w, ah, restoreMode ? 0xFF265C3A : 0xFF7A2E2E,
+            () -> restoreMode = !restoreMode
+        ));
+        bx += w + gap;
 
         this.pills.add(new Pill(
             prev ? "#preview: ON" : "#preview: OFF",
@@ -479,38 +492,29 @@ public final class ChatDockOverlay extends AbstractWidget {
         bx += w + gap;
 
         this.pills.add(new Pill(
-            prev ? "RB (#prev)" : "Rollback",
-            prev ? ("LClick: Run /" + rbCmd + "\nRClick: Fill in chat") : ("LClick: Fill /" + rbCmd + "\nRClick: Copy command"),
-            bx, r1, w, ah, prev ? 0xFF235789 : 0xFF7A2E2E,
-            () -> { if (prev) sendCommand(rbCmd); else Mc.setScreen(new ChatScreen("/" + rbCmd, false)); },
-            () -> { if (prev) Mc.setScreen(new ChatScreen("/" + rbCmd, false)); else copyText("/" + rbCmd); }
+            prev ? ("Preview " + (restoreMode ? "RS" : "RB")) : modeName,
+            prev ? ("LClick: Run /" + cmd + "\nRClick: Fill in chat") : ("LClick: Fill /" + cmd + "\nRClick: Copy command"),
+            bx, r1, w, ah, prev ? 0xFF235789 : (restoreMode ? 0xFF265C3A : 0xFF7A2E2E),
+            () -> { if (prev) sendCommand(cmd); else Mc.setScreen(new ChatScreen("/" + cmd, false)); },
+            () -> { if (prev) Mc.setScreen(new ChatScreen("/" + cmd, false)); else copyText("/" + cmd); }
         ));
         bx += w + gap;
 
-        this.pills.add(new Pill(
-            prev ? "RS (#prev)" : "Restore",
-            prev ? ("LClick: Run /" + rsCmd + "\nRClick: Fill in chat") : ("LClick: Fill /" + rsCmd + "\nRClick: Copy command"),
-            bx, r1, w, ah, prev ? 0xFF1F6F50 : 0xFF265C3A,
-            () -> { if (prev) sendCommand(rsCmd); else Mc.setScreen(new ChatScreen("/" + rsCmd, false)); },
-            () -> { if (prev) Mc.setScreen(new ChatScreen("/" + rsCmd, false)); else copyText("/" + rsCmd); }
-        ));
-        bx += w + gap;
-
-        this.pills.add(new Pill("Copy Cmd", "LClick: Copy /" + rbCmd + "\nRClick: Copy /" + rsCmd, bx, r1, w4, ah, 0xFF3A4454,
-            () -> copyText("/" + rbCmd), () -> copyText("/" + rsCmd)));
+        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, r1, w4, ah, 0xFF3A4454, () -> copyText("/" + cmd)));
 
         int r2 = r1 + 22;
         bx = x + 4;
-        this.pills.add(new Pill("Apply", "Fill /co apply in chat (no autosend)", bx, r2, w, ah, 0xFF215E40,
-            () -> Mc.setScreen(new ChatScreen("/co apply", false))));
+        this.pills.add(new Pill("Apply", "LClick: Fill /co apply (no autosend)\nRClick: Run /co apply", bx, r2, w, ah, 0xFF215E40,
+            () -> Mc.setScreen(new ChatScreen("/co apply", false)), () -> sendCommand("co apply")));
         bx += w + gap;
         this.pills.add(new Pill("Cancel", "Run /co cancel", bx, r2, w, ah, 0xFF5C2B2B, () -> sendCommand("co cancel")));
         bx += w + gap;
-        this.pills.add(new Pill("Undo", "Fill /co undo in chat (no autosend)", bx, r2, w, ah, 0xFF4B3D28,
-            () -> Mc.setScreen(new ChatScreen("/co undo", false))));
+        this.pills.add(new Pill("Undo", "LClick: Fill /co undo (no autosend)\nRClick: Run /co undo", bx, r2, w, ah, 0xFF4B3D28,
+            () -> Mc.setScreen(new ChatScreen("/co undo", false)), () -> sendCommand("co undo")));
         bx += w + gap;
-        this.pills.add(new Pill("Full Form", "Open full Rollback GUI prefilled", bx, r2, w4, ah, 0xFF2D3542,
-            () -> Mc.setScreen(new RollbackScreen(this.parent).prefill(selectedPlayer, activeTime(), activeRadius()))));
+        this.pills.add(new Pill("Full Form", "Open full " + modeName + " GUI prefilled", bx, r2, w4, ah, 0xFF2D3542,
+            () -> Mc.setScreen((restoreMode ? new RestoreScreen(this.parent) : new RollbackScreen(this.parent))
+                .prefill(selectedPlayer, activeTime(), activeRadius()))));
     }
 
     private void buildToolsTabPills(int x, int bodyY, int avail, int gap) {
@@ -608,8 +612,8 @@ public final class ChatDockOverlay extends AbstractWidget {
                 String preview = "/" + buildCmd("l", selectedPlayer, false);
                 graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 48, 0xFF8BE9FD, false);
             } else if (activeTab == 2) {
-                String preview = "/" + buildCmd("rb", selectedPlayer, activePreview());
-                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, 0xFF8BE9FD, false);
+                String preview = "/" + buildCmd(restoreMode ? "rs" : "rb", selectedPlayer, activePreview());
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, restoreMode ? 0xFF74D680 : 0xFF8BE9FD, false);
             }
         }
 
@@ -621,8 +625,27 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     private String renderRowsBody(GuiGraphicsExtractor graphics, Font font, int x, int bodyY, int w, int mouseX, int mouseY, String hoveredTip) {
         Lookup lookup = CoreProtectGui.lastLookup();
+        // Column positions (mirrors full CoProtScreen layout in compact mode)
+        int actIconX = x + 6;
+        int headX = actIconX + 18;
+        int playerNameX = headX + 19;
+        int itemIconX = x + 150;
+        int itemNameX = itemIconX + 19;
+        int qtyRightX = x + w - 76;
+        int whenRightX = x + w - 6;
+
+        // Column header bar
+        graphics.fill(x + 2, bodyY, x + w - 2, bodyY + COL_HDR_H, 0xCC1E2633);
+        graphics.text(font, "Player", playerNameX, bodyY + 2, 0xFF94A3B8, false);
+        graphics.text(font, "Item", itemNameX, bodyY + 2, 0xFF94A3B8, false);
+        String qtyHdr = "Qty";
+        graphics.text(font, qtyHdr, qtyRightX - font.width(qtyHdr), bodyY + 2, 0xFF94A3B8, false);
+        String whenHdr = "When";
+        graphics.text(font, whenHdr, whenRightX - font.width(whenHdr), bodyY + 2, 0xFF94A3B8, false);
+
+        int rowsTop = bodyY + COL_HDR_H + 2;
         if (lookup == null || lookup.rows().isEmpty()) {
-            graphics.text(font, "No lookup yet — click Tools -> Inspect (/co i)", x + 6, bodyY + 5, 0xFF8892A0, false);
+            graphics.text(font, "No lookup yet — click Tools -> Inspect (/co i)", x + 6, rowsTop + 5, 0xFF8892A0, false);
             return hoveredTip;
         }
 
@@ -637,7 +660,8 @@ public final class ChatDockOverlay extends AbstractWidget {
             if (idx >= list.size()) break;
             Row row = list.get(idx);
             LogEntry e = row.entry();
-            int ry = bodyY + 2 + i * ROW_H;
+            int ry = rowsTop + i * ROW_H;
+            int textY = ry + 6;
             boolean selected = (idx == this.selectedRowIdx);
             boolean hovered = mouseX >= x + 3 && mouseX < x + w - 3 && mouseY >= ry && mouseY < ry + ROW_H;
 
@@ -645,62 +669,67 @@ public final class ChatDockOverlay extends AbstractWidget {
             if (selected) {
                 graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x662563EB);
                 graphics.fill(x + 3, ry, x + 5, ry + ROW_H, 0xFF4CC9F0);
-            } else {
-                if (hovered) {
-                    graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
-                } else if (i % 2 == 1) {
-                    graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
-                }
-                graphics.fill(x + 3, ry + 1, x + 5, ry + ROW_H - 1, actCol);
+            } else if (hovered) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
+            } else if (i % 2 == 1) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
             }
 
-            int tx = x + 8;
-            ItemStack icon = row.icon();
-            if (icon != null && !icon.isEmpty()) {
-                graphics.item(icon, tx, ry + 1);
-                tx += 19;
-            }
+            // 1. Action icon (pickaxe / grass / chest / sword...)
+            Icons.drawAction(graphics, e.verb(), Icons.shapeFor(e), actIconX, ry + 3, actCol, 14);
 
-            String age = formatAge(e);
-            String sign = e.added() ? "+" : "-";
+            // 2. Player face (or container/creature icon)
             String actor = e.cleanActor();
-            String verb = e.verb();
-            String item = row.displayName().getString();
-            String countStr = e.count() > 1 ? (" ×" + e.count()) : "";
-            int maxRight = x + w - 8;
-
-            graphics.text(font, age, tx, ry + 5, 0xFF94A3B8, false);
-            tx += font.width(age) + 4;
-            graphics.text(font, sign, tx, ry + 5, actCol, false);
-            tx += font.width(sign) + 4;
-
-            if (tx < maxRight) {
-                String actorClip = font.plainSubstrByWidth(actor, maxRight - tx);
-                graphics.text(font, actorClip, tx, ry + 5, 0xFFFFFFFF, false);
-                tx += font.width(actorClip) + 4;
+            if (e.isContainer() || e.isCreature()) {
+                ItemStack cIcon = Names.containerIcon(actor);
+                if (cIcon != null && !cIcon.isEmpty()) {
+                    graphics.item(cIcon, headX, ry + 2);
+                }
+            } else {
+                PlayerSkin skin = Skins.skin(actor);
+                PlayerFaceExtractor.extractRenderState(graphics, skin, headX, ry + 2, 16);
             }
-            if (tx < maxRight) {
-                String verbClip = font.plainSubstrByWidth(verb, maxRight - tx);
-                graphics.text(font, verbClip, tx, ry + 5, actCol, false);
-                tx += font.width(verbClip) + 4;
-            }
-            if (tx < maxRight) {
-                int countW = countStr.isEmpty() ? 0 : font.width(countStr) + 2;
-                int itemAvail = Math.max(0, maxRight - tx - countW);
-                String itemClip = font.plainSubstrByWidth(item, itemAvail);
-                graphics.text(font, itemClip, tx, ry + 5, 0xFFD6E4F0, false);
-                tx += font.width(itemClip);
-                if (!countStr.isEmpty() && tx + font.width(countStr) <= maxRight) {
-                    graphics.text(font, countStr, tx, ry + 5, 0xFFFACC15, false);
+
+            // 3. Player name
+            String who = e.isCreature() ? Names.display(actor).getString() : actor;
+            int maxActorW = Math.max(24, itemIconX - playerNameX - 6);
+            graphics.text(font, font.plainSubstrByWidth(who, maxActorW), playerNameX, textY, 0xFFFFFFFF, true);
+
+            // 4. Item icon + Action-coloured Item name (or sign text)
+            if (e.isSign()) {
+                graphics.text(font, "✎", itemIconX + 4, textY, 0xFF94A3B8, true);
+                int maxSignW = Math.max(30, qtyRightX - itemNameX - 6);
+                graphics.text(font, font.plainSubstrByWidth(e.signText(), maxSignW), itemNameX, textY, 0xFFE2E8F0, true);
+            } else {
+                ItemStack icon = row.icon();
+                if (icon != null && !icon.isEmpty()) {
+                    graphics.item(icon, itemIconX, ry + 2);
+                }
+                String item = row.displayName().getString();
+                int maxItemW = Math.max(30, qtyRightX - itemNameX - 18);
+                graphics.text(font, font.plainSubstrByWidth(item, maxItemW), itemNameX, textY, actCol, true);
+                if (e.count() > 1) {
+                    String qty = "×" + e.count();
+                    graphics.text(font, qty, qtyRightX - font.width(qty), textY, 0xFFFACC15, true);
                 }
             }
+
+            // 5. When (e.g. "1h 7m ago")
+            String when = row.timeAgo();
+            graphics.text(font, when, whenRightX - font.width(when), textY, 0xFF94A3B8, true);
 
             if (hovered && hoveredTip == null) {
-                hoveredTip = "Click to select " + actor + " · Double-click to copy username";
+                StringBuilder tip = new StringBuilder().append(actor).append(' ').append(Names.verb(e.verb()));
+                String target = row.displayName().getString();
+                if (!target.isBlank()) tip.append(' ').append(target);
+                if (row.hasExactTime()) tip.append('\n').append(row.exactTimeLocal());
+                if (row.hasLocation()) tip.append('\n').append(row.location());
+                tip.append("\nClick to select · Double-click to copy username");
+                hoveredTip = tip.toString();
             }
         }
 
-        int footerY = bodyY + visible * ROW_H + (activePreview() ? 64 : 44);
+        int footerY = bodyY + COL_HDR_H + visible * ROW_H + (activePreview() ? 64 : 44);
         String hint = lookup.totalPages() > 1
             ? ("Page " + lookup.currentPage() + "/" + lookup.totalPages() + " · Selected: " + currentSelectedActor(lookup))
             : ("Selected: " + currentSelectedActor(lookup) + " · LClick/RClick Time & Rad");
@@ -769,7 +798,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
         if (!Config.get().chatDockCollapsed && activeTab == 0) {
             Lookup lookup = CoreProtectGui.lastLookup();
-            int listTop = this.getY() + HEADER_H + TABS_H + 4;
+            int listTop = this.getY() + HEADER_H + TABS_H + COL_HDR_H + 4;
             if (lookup != null && !lookup.rows().isEmpty() && my >= listTop) {
                 int rel = (int)((my - listTop) / ROW_H);
                 int idx = this.scrollOffset + rel;
