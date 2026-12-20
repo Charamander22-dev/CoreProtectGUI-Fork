@@ -23,10 +23,13 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public final class ChatDockOverlay extends AbstractWidget {
     private static final int MIN_W = 320;
     private static final int MAX_W = 680;
+    private static final int COMPACT_SIZE = 26;
+    private static final ItemStack COMPACT_ICON = new ItemStack(Items.DIAMOND_PICKAXE);
     private static final int MIN_ROWS = 3;
     private static final int MAX_ROWS = 15;
     private static final int HEADER_H = 18;
@@ -84,9 +87,12 @@ public final class ChatDockOverlay extends AbstractWidget {
     private int playerBoxX, playerBoxY, playerBoxW, playerBoxH;
     private int dropX, dropY, dropW, dropH;
     private boolean dragging;
+    private boolean dragMoved;
     private boolean resizing;
     private double dragOffX;
     private double dragOffY;
+    private double dragStartX;
+    private double dragStartY;
     private double resizeStartX;
     private double resizeStartY;
     private int resizeStartW;
@@ -107,6 +113,9 @@ public final class ChatDockOverlay extends AbstractWidget {
     }
 
     private static int dockWidth(int screenW) {
+        if (Config.get().chatDockCollapsed) {
+            return COMPACT_SIZE;
+        }
         int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, screenW - 8));
         int saved = Config.get().chatDockW;
         return Math.clamp(saved <= 0 ? 416 : saved, MIN_W, maxAllowed);
@@ -131,7 +140,7 @@ public final class ChatDockOverlay extends AbstractWidget {
     private static int computeHeight() {
         Config cfg = Config.get();
         if (cfg.chatDockCollapsed) {
-            return HEADER_H;
+            return COMPACT_SIZE;
         }
         return switch (activeTab) {
             case 0 -> {
@@ -203,6 +212,11 @@ public final class ChatDockOverlay extends AbstractWidget {
         int x = this.getX();
         int y = this.getY();
         int dockW = this.getWidth();
+
+        if (cfg.chatDockCollapsed) {
+            this.pills.clear();
+            return;
+        }
 
         // Header buttons: [/co i] [ChatPop] [Quiet] [⚙] [-]
         int collapseW = 14;
@@ -750,11 +764,33 @@ public final class ChatDockOverlay extends AbstractWidget {
             graphics.fill(x, y, x + w, y + h, t.panel);
             graphics.fill(x, y, x + w, y + 1, t.highlight());
         }
-        if (!cfg.chatDockCollapsed) {
-            graphics.fill(x + 4, y + HEADER_H, x + w - 4, y + HEADER_H + 1, t.divider());
-        }
 
         int rows = CoreProtectGui.lastRowCount();
+        if (cfg.chatDockCollapsed) {
+            boolean hov = this.isMouseOver(mouseX, mouseY);
+            if (hov) {
+                Draw.rounded(graphics, x, y, x + w, y + h, t.chrome ? t.radius() : 0, t.hoverSoft());
+            }
+            graphics.item(COMPACT_ICON, x + (w - 16) / 2, y + (h - 16) / 2);
+            if (CoreProtectGui.isInspectorEnabled()) {
+                Draw.rounded(graphics, x + w - 7, y + 3, x + w - 3, y + 7, 2, 0xFF4ADE80);
+            }
+            if (rows > 0) {
+                String cnt = rows > 99 ? "99+" : String.valueOf(rows);
+                int cw = font.width(cnt);
+                graphics.text(font, cnt, x + w - cw - 2, y + h - 9, t.accentSolid(), true);
+            }
+            if (hov) {
+                String tip = "CoreProtect" + (rows > 0 ? (" · " + rows + " rows") : "")
+                    + (CoreProtectGui.isInspectorEnabled() ? " · /co i ON" : "")
+                    + "\nClick to open · Drag to move";
+                int tipY = (y + h + 32 < this.screenH) ? (y + h + 12) : Math.max(12, y - 12);
+                Draw.tooltipNow(graphics, font, Component.literal(tip), mouseX, tipY);
+            }
+            return;
+        }
+
+        graphics.fill(x + 4, y + HEADER_H, x + w - 4, y + HEADER_H + 1, t.divider());
         String title = "CoreProtect";
         graphics.text(font, title, x + 6, y + 5, t.text, t.shadow());
         String badge = rows > 0 ? ("· " + rows) : "";
@@ -1083,6 +1119,16 @@ public final class ChatDockOverlay extends AbstractWidget {
             this.playerDropdownOpen = false;
             return false;
         }
+        if (Config.get().chatDockCollapsed) {
+            this.dragging = true;
+            this.dragMoved = false;
+            this.dragStartX = mx;
+            this.dragStartY = my;
+            this.dragOffX = mx - this.getX();
+            this.dragOffY = my - this.getY();
+            restoreChatFocus();
+            return true;
+        }
         boolean right = event.button() == 1;
         this.rebuildPills();
 
@@ -1119,6 +1165,9 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
         if (my >= this.getY() && my < this.getY() + HEADER_H) {
             this.dragging = true;
+            this.dragMoved = false;
+            this.dragStartX = mx;
+            this.dragStartY = my;
             this.dragOffX = mx - this.getX();
             this.dragOffY = my - this.getY();
             return true;
@@ -1161,6 +1210,9 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (!this.dragging) {
             return false;
         }
+        if (Math.hypot(event.x() - this.dragStartX, event.y() - this.dragStartY) > 3.0) {
+            this.dragMoved = true;
+        }
         int nx = clampX((int)Math.round(event.x() - this.dragOffX), this.screenW, this.getWidth());
         int ny = clampY((int)Math.round(event.y() - this.dragOffY), this.screenH, this.getHeight());
         this.setX(nx);
@@ -1178,6 +1230,13 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (this.dragging) {
             this.dragging = false;
             Config cfg = Config.get();
+            if (cfg.chatDockCollapsed && !this.dragMoved) {
+                cfg.chatDockCollapsed = false;
+                this.setWidth(dockWidth(this.screenW));
+                this.setHeight(computeHeight());
+                this.setX(clampX(this.getX(), this.screenW, this.getWidth()));
+                this.setY(clampY(this.getY(), this.screenH, this.getHeight()));
+            }
             cfg.chatDockX = this.getX();
             cfg.chatDockY = this.getY();
             cfg.save();
