@@ -23,7 +23,17 @@ public final class ChatDockOverlay extends AbstractWidget {
     private static final String[] TAB_NAMES = {"Rows", "Lookup", "Rollback", "Tools"};
     private static final List<String> TIMES = List.of("5m", "10m", "30m", "1h", "3h", "6h", "12h", "1d", "3d", "7d", "30d");
     private static final List<String> RADII = List.of("2", "5", "10", "25", "50", "75", "100", "#global", "#worldedit");
-    private static final List<String> ACTIONS = List.of("", "block", "+block", "-block", "container", "kill", "chat", "command");
+    private static final List<String> ACTIONS = List.of(
+        "",
+        "block", "+block", "-block",
+        "click", "kill", "spawn",
+        "container", "+container", "-container",
+        "inventory", "+inventory", "-inventory",
+        "item", "+item", "-item",
+        "chat", "command", "sign",
+        "session", "+session", "-session",
+        "username"
+    );
 
     private record Pill(String label, String tooltip, int x, int y, int w, int h, int accent, Runnable leftAction, Runnable rightAction) {
         Pill(String label, String tooltip, int x, int y, int w, int h, int accent, Runnable leftAction) {
@@ -631,16 +641,20 @@ public final class ChatDockOverlay extends AbstractWidget {
             boolean selected = (idx == this.selectedRowIdx);
             boolean hovered = mouseX >= x + 3 && mouseX < x + w - 3 && mouseY >= ry && mouseY < ry + ROW_H;
 
+            int actCol = ActionColours.of(e);
             if (selected) {
                 graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x662563EB);
                 graphics.fill(x + 3, ry, x + 5, ry + ROW_H, 0xFF4CC9F0);
-            } else if (hovered) {
-                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
-            } else if (i % 2 == 1) {
-                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
+            } else {
+                if (hovered) {
+                    graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
+                } else if (i % 2 == 1) {
+                    graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
+                }
+                graphics.fill(x + 3, ry + 1, x + 5, ry + ROW_H - 1, actCol);
             }
 
-            int tx = x + 7;
+            int tx = x + 8;
             ItemStack icon = row.icon();
             if (icon != null && !icon.isEmpty()) {
                 graphics.item(icon, tx, ry + 1);
@@ -649,17 +663,37 @@ public final class ChatDockOverlay extends AbstractWidget {
 
             String age = formatAge(e);
             String sign = e.added() ? "+" : "-";
-            int signCol = e.added() ? 0xFF50FA7B : 0xFFFF5555;
             String actor = e.cleanActor();
+            String verb = e.verb();
             String item = row.displayName().getString();
             String countStr = e.count() > 1 ? (" ×" + e.count()) : "";
-            String line = actor + " " + e.verb() + " " + item + countStr;
+            int maxRight = x + w - 8;
 
             graphics.text(font, age, tx, ry + 5, 0xFF94A3B8, false);
             tx += font.width(age) + 4;
-            graphics.text(font, sign, tx, ry + 5, signCol, false);
+            graphics.text(font, sign, tx, ry + 5, actCol, false);
             tx += font.width(sign) + 4;
-            graphics.text(font, font.plainSubstrByWidth(line, Math.max(40, (x + w - 8) - tx)), tx, ry + 5, 0xFFE2E8F0, false);
+
+            if (tx < maxRight) {
+                String actorClip = font.plainSubstrByWidth(actor, maxRight - tx);
+                graphics.text(font, actorClip, tx, ry + 5, 0xFFFFFFFF, false);
+                tx += font.width(actorClip) + 4;
+            }
+            if (tx < maxRight) {
+                String verbClip = font.plainSubstrByWidth(verb, maxRight - tx);
+                graphics.text(font, verbClip, tx, ry + 5, actCol, false);
+                tx += font.width(verbClip) + 4;
+            }
+            if (tx < maxRight) {
+                int countW = countStr.isEmpty() ? 0 : font.width(countStr) + 2;
+                int itemAvail = Math.max(0, maxRight - tx - countW);
+                String itemClip = font.plainSubstrByWidth(item, itemAvail);
+                graphics.text(font, itemClip, tx, ry + 5, 0xFFD6E4F0, false);
+                tx += font.width(itemClip);
+                if (!countStr.isEmpty() && tx + font.width(countStr) <= maxRight) {
+                    graphics.text(font, countStr, tx, ry + 5, 0xFFFACC15, false);
+                }
+            }
 
             if (hovered && hoveredTip == null) {
                 hoveredTip = "Click to select " + actor + " · Double-click to copy username";
