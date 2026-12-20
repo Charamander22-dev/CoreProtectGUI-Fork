@@ -17,7 +17,15 @@ Open-source decompiled & improved fork of **CoreProtectGUI 2.0.0+26.3** (Fabric 
 
 ## Building
 Requires **Java 25**.
+
+**Fabric (MC 26.3):**
 ```bash
 ./gradlew build
 ```
-Output jar: `build/libs/coreprotectgui-fork-2.0.0-fork+26.3.jar`
+Output: `build/libs/coreprotectgui-fork-2.0.0-fork+26.3.jar`
+
+**NeoForge (MC 26.3):**
+```bash
+cd neoforge && ../gradlew build
+```
+Output: `neoforge/build/libs/coreprotectgui-fork-2.0.0-fork+26.3-neoforge.jar`
