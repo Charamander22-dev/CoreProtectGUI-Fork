@@ -29,8 +29,9 @@ public final class ChatDockOverlay extends AbstractWidget {
     private static final int MIN_W = 320;
     private static final int MAX_W = 680;
     private static final int COMPACT_SIZE = 26;
+    private static final float[] SCALES = {0.65F, 0.75F, 0.85F, 1.0F};
     private static final ItemStack COMPACT_ICON = new ItemStack(Items.DIAMOND_PICKAXE);
-    private static final int MIN_ROWS = 3;
+    private static final int MIN_ROWS = 1;
     private static final int MAX_ROWS = 15;
     private static final int HEADER_H = 18;
     private static final int TABS_H = 19;
@@ -112,11 +113,47 @@ public final class ChatDockOverlay extends AbstractWidget {
         syncDefaultSelectedPlayer();
     }
 
+    private static float uiScale() {
+        Config cfg = Config.get();
+        if (cfg.chatDockCollapsed) return 1.0F;
+        float s = cfg.chatDockScale;
+        return (s < 0.5F || s > 1.25F) ? 0.85F : s;
+    }
+
+    private static float nextScale(int delta) {
+        float cur = uiScale();
+        int best = 0;
+        float bestDiff = Float.MAX_VALUE;
+        for (int i = 0; i < SCALES.length; i++) {
+            float d = Math.abs(SCALES[i] - cur);
+            if (d < bestDiff) {
+                bestDiff = d;
+                best = i;
+            }
+        }
+        return SCALES[Math.floorMod(best + delta, SCALES.length)];
+    }
+
+    private double toLocalX(double sx) {
+        return this.getX() + (sx - this.getX()) / uiScale();
+    }
+
+    private double toLocalY(double sy) {
+        return this.getY() + (sy - this.getY()) / uiScale();
+    }
+
+    @Override
+    public boolean isMouseOver(double mouseX, double mouseY) {
+        float s = uiScale();
+        return this.visible && mouseX >= this.getX() && mouseX < this.getX() + this.getWidth() * s
+            && mouseY >= this.getY() && mouseY < this.getY() + this.getHeight() * s;
+    }
+
     private static int dockWidth(int screenW) {
         if (Config.get().chatDockCollapsed) {
             return COMPACT_SIZE;
         }
-        int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, screenW - 8));
+        int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, Math.round((screenW - 8) / uiScale())));
         int saved = Config.get().chatDockW;
         return Math.clamp(saved <= 0 ? 416 : saved, MIN_W, maxAllowed);
     }
@@ -157,11 +194,13 @@ public final class ChatDockOverlay extends AbstractWidget {
     }
 
     private static int clampX(int x, int screenW, int w) {
-        return Math.max(2, Math.min(x, Math.max(2, screenW - w - 2)));
+        int sw = Math.round(w * uiScale());
+        return Math.max(2, Math.min(x, Math.max(2, screenW - sw - 2)));
     }
 
     private static int clampY(int y, int screenH, int h) {
-        return Math.max(2, Math.min(y, Math.max(2, screenH - h - 20)));
+        int sh = Math.round(h * uiScale());
+        return Math.max(2, Math.min(y, Math.max(2, screenH - sh - 20)));
     }
 
     private static String activeTime() {
@@ -240,9 +279,30 @@ public final class ChatDockOverlay extends AbstractWidget {
             () -> Mc.setScreen(new ConfigScreen(this.parent))
         ));
 
+        int scaleW = 28;
+        int scaleX = gearX - scaleW - 3;
+        int pct = Math.round(uiScale() * 100.0F);
+        this.pills.add(new Pill(
+            pct + "%",
+            "Window Scale: " + pct + "%\nLClick: Larger · RClick: Smaller",
+            scaleX, y + 3, scaleW, 13, Tone.NORMAL,
+            () -> {
+                cfg.chatDockScale = nextScale(1);
+                cfg.save();
+                this.setX(clampX(this.getX(), this.screenW, this.getWidth()));
+                this.setY(clampY(this.getY(), this.screenH, this.getHeight()));
+            },
+            () -> {
+                cfg.chatDockScale = nextScale(-1);
+                cfg.save();
+                this.setX(clampX(this.getX(), this.screenW, this.getWidth()));
+                this.setY(clampY(this.getY(), this.screenH, this.getHeight()));
+            }
+        ));
+
         String quietLabel = cfg.nonIntrusiveMode ? "Quiet:ON" : "Auto:ON";
         int quietW = 50;
-        int quietX = gearX - quietW - 3;
+        int quietX = scaleX - quietW - 3;
         this.pills.add(new Pill(
             quietLabel,
             cfg.nonIntrusiveMode
@@ -748,8 +808,16 @@ public final class ChatDockOverlay extends AbstractWidget {
         int y = this.getY();
         int w = this.getWidth();
         int h = this.getHeight();
+        float s = uiScale();
+        int lmx = (int)Math.floor(toLocalX(mouseX));
+        int lmy = (int)Math.floor(toLocalY(mouseY));
         Font font = Minecraft.getInstance().font;
         Theme t = Theme.now();
+
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(s, s);
+        graphics.pose().translate(-x, -y);
 
         // Native CoreProtectGUI themed panel (Modern / Atlas / Classic / High Contrast)
         if (t.textured()) {
@@ -780,6 +848,7 @@ public final class ChatDockOverlay extends AbstractWidget {
                 int cw = font.width(cnt);
                 graphics.text(font, cnt, x + w - cw - 2, y + h - 9, t.accentSolid(), true);
             }
+            graphics.pose().popMatrix();
             if (hov) {
                 String tip = "CoreProtect" + (rows > 0 ? (" · " + rows + " rows") : "")
                     + (CoreProtectGui.isInspectorEnabled() ? " · /co i ON" : "")
@@ -800,7 +869,7 @@ public final class ChatDockOverlay extends AbstractWidget {
 
         String hoveredTip = null;
         for (Pill p : this.pills) {
-            boolean hit = p.hit(mouseX, mouseY);
+            boolean hit = p.hit(lmx, lmy);
             drawPill(graphics, font, t, p, hit);
             if (hit && p.tooltip != null && !p.tooltip.isEmpty()) {
                 hoveredTip = p.tooltip;
@@ -810,34 +879,38 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (!cfg.chatDockCollapsed) {
             int bodyY = y + HEADER_H + TABS_H + 2;
             if (activeTab == 0) {
-                hoveredTip = renderRowsBody(graphics, font, t, x, bodyY, w, mouseX, mouseY, hoveredTip);
+                hoveredTip = renderRowsBody(graphics, font, t, x, bodyY, w, lmx, lmy, hoveredTip);
             } else if (activeTab == 1) {
-                drawPlayerInputBox(graphics, font, t, mouseX, mouseY);
+                drawPlayerInputBox(graphics, font, t, lmx, lmy);
                 String preview = "/" + buildCmd("l", selectedPlayer, false);
                 graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, t.muted, t.shadow());
             } else if (activeTab == 2) {
-                drawPlayerInputBox(graphics, font, t, mouseX, mouseY);
+                drawPlayerInputBox(graphics, font, t, lmx, lmy);
                 String preview = "/" + buildCmd(restoreMode ? "rs" : "rb", selectedPlayer, activePreview());
                 graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 92, restoreMode ? t.added : t.muted, t.shadow());
             }
 
             if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)) {
-                renderPlayerDropdown(graphics, font, t, mouseX, mouseY);
+                renderPlayerDropdown(graphics, font, t, lmx, lmy);
                 hoveredTip = null;
             }
         }
 
         if (!cfg.chatDockCollapsed) {
-            boolean gripHover = mouseX >= x + w - 14 && mouseX <= x + w && mouseY >= y + h - 14 && mouseY <= y + h;
+            boolean gripHover = lmx >= x + w - 14 && lmx <= x + w && lmy >= y + h - 14 && lmy <= y + h;
             graphics.text(font, "◢", x + w - 9, y + h - 10, (this.resizing || gripHover) ? t.accentSolid() : t.muted, false);
             if (gripHover && hoveredTip == null) {
                 hoveredTip = "Drag corner to resize dock (" + w + "px, " + maxVisibleRows() + " rows)";
             }
         }
 
+        graphics.pose().popMatrix();
+
         if (hoveredTip != null) {
-            int tipY = (y + h + 46 < this.screenH) ? (y + h + 14) : Math.max(14, y - 14);
-            Draw.tooltipNow(graphics, font, Component.literal(hoveredTip), Math.min(mouseX, x + w - 120), tipY);
+            int sh = Math.round(h * s);
+            int sw = Math.round(w * s);
+            int tipY = (y + sh + 46 < this.screenH) ? (y + sh + 14) : Math.max(14, y - 14);
+            Draw.tooltipNow(graphics, font, Component.literal(hoveredTip), Math.min(mouseX, x + sw - 120), tipY);
         }
     }
 
@@ -1053,9 +1126,11 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        double lmx = toLocalX(mouseX);
+        double lmy = toLocalY(mouseY);
         if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)
-            && mouseX >= this.dropX && mouseX < this.dropX + this.dropW
-            && mouseY >= this.dropY && mouseY < this.dropY + this.dropH) {
+            && lmx >= this.dropX && lmx < this.dropX + this.dropW
+            && lmy >= this.dropY && lmy < this.dropY + this.dropH) {
             List<PlayerCandidate> list = playerCandidates();
             int maxScroll = Math.max(0, list.size() - 7);
             this.dropdownScroll = Math.max(0, Math.min(maxScroll, this.dropdownScroll + (scrollY > 0 ? -1 : 1)));
@@ -1096,8 +1171,10 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        double mx = event.x();
-        double my = event.y();
+        double smx = event.x();
+        double smy = event.y();
+        double mx = toLocalX(smx);
+        double my = toLocalY(smy);
 
         // Handle click inside open Player Dropdown first (even if it extends below dock bounds!)
         if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)
@@ -1114,7 +1191,7 @@ public final class ChatDockOverlay extends AbstractWidget {
             }
         }
 
-        if (!this.isMouseOver(mx, my)) {
+        if (!this.isMouseOver(smx, smy)) {
             this.playerBoxFocused = false;
             this.playerDropdownOpen = false;
             return false;
@@ -1122,10 +1199,10 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (Config.get().chatDockCollapsed) {
             this.dragging = true;
             this.dragMoved = false;
-            this.dragStartX = mx;
-            this.dragStartY = my;
-            this.dragOffX = mx - this.getX();
-            this.dragOffY = my - this.getY();
+            this.dragStartX = smx;
+            this.dragStartY = smy;
+            this.dragOffX = smx - this.getX();
+            this.dragOffY = smy - this.getY();
             restoreChatFocus();
             return true;
         }
@@ -1157,8 +1234,8 @@ public final class ChatDockOverlay extends AbstractWidget {
             && mx >= this.getX() + this.getWidth() - 14 && mx <= this.getX() + this.getWidth()
             && my >= this.getY() + this.getHeight() - 14 && my <= this.getY() + this.getHeight()) {
             this.resizing = true;
-            this.resizeStartX = mx;
-            this.resizeStartY = my;
+            this.resizeStartX = smx;
+            this.resizeStartY = smy;
             this.resizeStartW = this.getWidth();
             this.resizeStartRows = maxVisibleRows();
             return true;
@@ -1166,10 +1243,10 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (my >= this.getY() && my < this.getY() + HEADER_H) {
             this.dragging = true;
             this.dragMoved = false;
-            this.dragStartX = mx;
-            this.dragStartY = my;
-            this.dragOffX = mx - this.getX();
-            this.dragOffY = my - this.getY();
+            this.dragStartX = smx;
+            this.dragStartY = smy;
+            this.dragOffX = smx - this.getX();
+            this.dragOffY = smy - this.getY();
             return true;
         }
         if (!Config.get().chatDockCollapsed && activeTab == 0) {
@@ -1198,9 +1275,10 @@ public final class ChatDockOverlay extends AbstractWidget {
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (this.resizing) {
             Config cfg = Config.get();
-            int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, this.screenW - this.getX() - 4));
-            cfg.chatDockW = Math.clamp((int)Math.round(this.resizeStartW + (event.x() - this.resizeStartX)), MIN_W, maxAllowed);
-            int deltaRows = (int)Math.round((event.y() - this.resizeStartY) / ROW_H);
+            float s = uiScale();
+            int maxAllowed = Math.max(MIN_W, Math.min(MAX_W, Math.round((this.screenW - this.getX() - 4) / s)));
+            cfg.chatDockW = Math.clamp((int)Math.round(this.resizeStartW + (event.x() - this.resizeStartX) / s), MIN_W, maxAllowed);
+            int deltaRows = (int)Math.round((event.y() - this.resizeStartY) / (ROW_H * s));
             cfg.chatDockRows = Math.clamp(this.resizeStartRows + deltaRows, MIN_ROWS, MAX_ROWS);
             this.setWidth(dockWidth(this.screenW));
             this.setHeight(computeHeight());
