@@ -1,7 +1,11 @@
 package ua.cpg;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -10,7 +14,10 @@ import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
@@ -59,6 +66,11 @@ public final class ChatDockOverlay extends AbstractWidget {
     private static String selectedPlayer = "";
     private int selectedRowIdx = 0;
     private int scrollOffset = 0;
+    private boolean playerBoxFocused = false;
+    private boolean playerDropdownOpen = false;
+    private int dropdownScroll = 0;
+    private int playerBoxX, playerBoxY, playerBoxW, playerBoxH;
+    private int dropX, dropY, dropW, dropH;
     private boolean dragging;
     private boolean resizing;
     private double dragOffX;
@@ -117,8 +129,8 @@ public final class ChatDockOverlay extends AbstractWidget {
                 // header + tabs + col header + rows + params strip + action bar + optional preview strip + footer
                 yield HEADER_H + TABS_H + COL_HDR_H + (visibleRows * ROW_H + 6) + 20 + 20 + previewStrip + 14;
             }
-            case 1 -> HEADER_H + TABS_H + 74;
-            case 2 -> HEADER_H + TABS_H + 96;
+            case 1 -> HEADER_H + TABS_H + 96;
+            case 2 -> HEADER_H + TABS_H + 118;
             default -> HEADER_H + TABS_H + 54;
         };
     }
@@ -230,6 +242,25 @@ public final class ChatDockOverlay extends AbstractWidget {
             }
         ));
 
+        boolean inspOn = CoreProtectGui.isInspectorEnabled();
+        int coIW = 36;
+        int coIX = popX - coIW - 3;
+        this.pills.add(new Pill(
+            inspOn ? "i:ON" : "/co i",
+            (inspOn ? "Inspector: ON\n" : "Inspector: OFF\n")
+                + "LClick: Toggle /co i\nRClick: Auto /co i on join (" + (cfg.autoInspect ? "ON" : "OFF") + ")",
+            coIX, y + 2, coIW, 14, inspOn ? 0xFF1F6F50 : (cfg.autoInspect ? 0xFF2E5470 : 0xFF3A4454),
+            () -> sendCommand("co i"),
+            () -> {
+                cfg.autoInspect = !cfg.autoInspect;
+                cfg.save();
+                CoreProtectGui.notice("Auto /co i on join: " + (cfg.autoInspect ? "ON" : "OFF"));
+                if (cfg.autoInspect && !CoreProtectGui.isInspectorEnabled()) {
+                    sendCommand("co i");
+                }
+            }
+        ));
+
         if (cfg.chatDockCollapsed) {
             return;
         }
@@ -249,6 +280,8 @@ public final class ChatDockOverlay extends AbstractWidget {
             this.pills.add(new Pill(lbl, "Switch to " + TAB_NAMES[i] + " tab", tx, ty, w, 15, accent, () -> {
                 activeTab = idx;
                 this.scrollOffset = 0;
+                this.playerDropdownOpen = false;
+                this.playerBoxFocused = false;
             }));
             tx += w + gap;
         }
@@ -330,7 +363,15 @@ public final class ChatDockOverlay extends AbstractWidget {
         String rbCmd = buildCmd("rb", target, prev);
         String rsCmd = buildCmd("rs", target, prev);
 
-        int[] widths = {96, 54, 62, 62, 42, avail - (96 + 54 + 62 + 62 + 42 + gap * 5)};
+        int[] weights = {23, 15, 17, 17, 13, 15};
+        int usable = avail - gap * 5;
+        int[] widths = new int[6];
+        int used = 0;
+        for (int i = 0; i < 5; i++) {
+            widths[i] = Math.max(24, usable * weights[i] / 100);
+            used += widths[i];
+        }
+        widths[5] = Math.max(24, usable - used);
         String[] labels = {copyLbl, "Lookup", prev ? "RB (#p)" : "Rollback", prev ? "RS (#p)" : "Restore", "Copy", "Full GUI"};
         String[] tips = {
             target.isEmpty() ? "Select a row first" : ("Copy username: " + target),
@@ -411,29 +452,87 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
     }
 
+    private record PlayerCandidate(String name, String tag, int tagCol) {
+    }
+
+    private List<PlayerCandidate> playerCandidates() {
+        Map<String, PlayerCandidate> map = new LinkedHashMap<>();
+        String filter = selectedPlayer == null ? "" : selectedPlayer.strip().toLowerCase(Locale.ROOT);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() != null) {
+            List<String> online = new ArrayList<>();
+            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
+                String name = info.getProfile().name();
+                if (name != null && !name.isBlank()) {
+                    online.add(name);
+                }
+            }
+            online.sort(String.CASE_INSENSITIVE_ORDER);
+            for (String name : online) {
+                if (filter.isEmpty() || name.toLowerCase(Locale.ROOT).contains(filter)) {
+                    map.putIfAbsent(name.toLowerCase(Locale.ROOT), new PlayerCandidate(name, "ON", 0xFF50FA7B));
+                }
+            }
+        }
+        Lookup lookup = CoreProtectGui.lastLookup();
+        if (lookup != null) {
+            for (Row row : lookup.rows()) {
+                String actor = row.entry().cleanActor();
+                if (actor != null && !actor.isBlank() && !row.entry().isContainer() && !row.entry().isCreature()) {
+                    if (filter.isEmpty() || actor.toLowerCase(Locale.ROOT).contains(filter)) {
+                        map.putIfAbsent(actor.toLowerCase(Locale.ROOT), new PlayerCandidate(actor, "LOG", 0xFF4CC9F0));
+                    }
+                }
+            }
+        }
+        List<PlayerCandidate> out = new ArrayList<>();
+        out.add(new PlayerCandidate("", "ANY", 0xFF94A3B8));
+        out.addAll(map.values());
+        return out;
+    }
+
     private void buildUserParamRow(int x, int y, int avail, int gap) {
         Config cfg = Config.get();
-        int px = x + 4;
-        int ph = 18;
-        int w1 = (avail - gap * 3) / 4;
-        int w4 = avail - (w1 * 3 + gap * 3);
 
-        String target = selectedPlayer == null ? "" : selectedPlayer;
+        // Row A: Editable Player Input + [v] Dropdown + [×] Clear
+        int dropBtnW = 18;
+        int clearBtnW = 18;
+        this.playerBoxX = x + 4;
+        this.playerBoxY = y;
+        this.playerBoxW = Math.max(60, avail - dropBtnW - clearBtnW - gap * 2);
+        this.playerBoxH = 17;
+
+        int dropBtnX = this.playerBoxX + this.playerBoxW + gap;
         this.pills.add(new Pill(
-            target.isEmpty() ? "User: Any" : ("u:" + trim(target, 9)),
-            target.isEmpty()
-                ? "Target user: Any\nSelect a row in Rows tab to target a player"
-                : ("Target user: " + target + "\nLClick: Copy username\nRClick: Clear target"),
-            px, y, w1, ph, target.isEmpty() ? 0xFF283447 : 0xFF2E5470,
-            () -> { if (!target.isEmpty()) copyText(target); },
-            () -> selectedPlayer = ""
+            this.playerDropdownOpen ? "^" : "v",
+            "Pick from online & recent players",
+            dropBtnX, y, dropBtnW, 17, this.playerDropdownOpen ? 0xFF1E6A8A : 0xFF283447,
+            () -> {
+                this.playerDropdownOpen = !this.playerDropdownOpen;
+                this.dropdownScroll = 0;
+            }
         ));
-        px += w1 + gap;
+        this.pills.add(new Pill(
+            "×",
+            "Clear target player (set to Any)",
+            dropBtnX + dropBtnW + gap, y, clearBtnW, 17, 0xFF4A2B2B,
+            () -> {
+                selectedPlayer = "";
+                this.playerDropdownOpen = false;
+            }
+        ));
+
+        // Row B: Time | Rad | Act
+        int py = y + 21;
+        int ph = 18;
+        int px = x + 4;
+        int w1 = (avail - gap * 2) / 3;
+        int w3 = avail - (w1 * 2 + gap * 2);
 
         this.pills.add(new Pill(
             "Time: " + activeTime(),
             "Duration (t:" + activeTime() + ")\nLClick: Next (" + cycle(TIMES, activeTime(), 1) + ")\nRClick: Prev (" + cycle(TIMES, activeTime(), -1) + ")",
-            px, y, w1, ph, 0xFF283447,
+            px, py, w1, ph, 0xFF283447,
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), 1); cfg.save(); },
             () -> { cfg.dockTime = cycle(TIMES, activeTime(), -1); cfg.save(); }
         ));
@@ -442,7 +541,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Rad: " + activeRadius(),
             "Radius (r:" + activeRadius() + ", small 2..100 or #global)\nLClick: Next (" + cycle(RADII, activeRadius(), 1) + ")\nRClick: Prev (" + cycle(RADII, activeRadius(), -1) + ")",
-            px, y, w1, ph, 0xFF283447,
+            px, py, w1, ph, 0xFF283447,
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), 1); cfg.save(); },
             () -> { cfg.dockRadius = cycle(RADII, activeRadius(), -1); cfg.save(); }
         ));
@@ -453,7 +552,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.pills.add(new Pill(
             "Act: " + (activeAction().isEmpty() ? "all" : activeAction()),
             "Action filter\nLClick: Next (" + (nextA.isEmpty() ? "all" : nextA) + ")\nRClick: Prev (" + (prevA.isEmpty() ? "all" : prevA) + ")",
-            px, y, w4, ph, 0xFF283447,
+            px, py, w3, ph, 0xFF283447,
             () -> { cfg.dockAction = nextA; cfg.save(); },
             () -> { cfg.dockAction = prevA; cfg.save(); }
         ));
@@ -463,7 +562,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         buildUserParamRow(x, bodyY + 2, avail, gap);
 
         String cmd = buildCmd("l", selectedPlayer, false);
-        int ay = bodyY + 24;
+        int ay = bodyY + 46;
         int ah = 18;
         int w = (avail - gap * 3) / 4;
         int w4 = avail - (w * 3 + gap * 3);
@@ -488,7 +587,7 @@ public final class ChatDockOverlay extends AbstractWidget {
         String modeName = restoreMode ? "Restore" : "Rollback";
         String cmd = buildCmd(verb, selectedPlayer, prev);
 
-        int r1 = bodyY + 24;
+        int r1 = bodyY + 46;
         int ah = 18;
         int w = (avail - gap * 3) / 4;
         int w4 = avail - (w * 3 + gap * 3);
@@ -652,11 +751,18 @@ public final class ChatDockOverlay extends AbstractWidget {
             if (activeTab == 0) {
                 hoveredTip = renderRowsBody(graphics, font, x, bodyY, w, mouseX, mouseY, hoveredTip);
             } else if (activeTab == 1) {
+                drawPlayerInputBox(graphics, font, mouseX, mouseY);
                 String preview = "/" + buildCmd("l", selectedPlayer, false);
-                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 48, 0xFF8BE9FD, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, 0xFF8BE9FD, false);
             } else if (activeTab == 2) {
+                drawPlayerInputBox(graphics, font, mouseX, mouseY);
                 String preview = "/" + buildCmd(restoreMode ? "rs" : "rb", selectedPlayer, activePreview());
-                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, restoreMode ? 0xFF74D680 : 0xFF8BE9FD, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 92, restoreMode ? 0xFF74D680 : 0xFF8BE9FD, false);
+            }
+
+            if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)) {
+                renderPlayerDropdown(graphics, font, mouseX, mouseY);
+                hoveredTip = null;
             }
         }
 
@@ -799,10 +905,11 @@ public final class ChatDockOverlay extends AbstractWidget {
         int bg = hover ? brighten(p.accent) : p.accent;
         graphics.fill(p.x, p.y, p.x + p.w, p.y + p.h, bg);
         graphics.fill(p.x, p.y, p.x + p.w, p.y + 1, hover ? 0x66FFFFFF : 0x26FFFFFF);
-        int tw = font.width(p.label);
+        String text = font.plainSubstrByWidth(p.label, Math.max(6, p.w - 4));
+        int tw = font.width(text);
         int tx = p.x + Math.max(2, (p.w - tw) / 2);
         int ty = p.y + (p.h - 8) / 2;
-        graphics.text(font, p.label, tx, ty, 0xFFF2F5FA, false);
+        graphics.text(font, text, tx, ty, 0xFFF2F5FA, false);
     }
 
     private static int brighten(int argb) {
@@ -813,8 +920,71 @@ public final class ChatDockOverlay extends AbstractWidget {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
+    private void drawPlayerInputBox(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+        int bx = this.playerBoxX, by = this.playerBoxY, bw = this.playerBoxW, bh = this.playerBoxH;
+        boolean hov = mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh;
+        int border = this.playerBoxFocused ? 0xFF4CC9F0 : (hov ? 0xFF64748B : 0xFF334155);
+        graphics.fill(bx - 1, by - 1, bx + bw + 1, by + bh + 1, border);
+        graphics.fill(bx, by, bx + bw, by + bh, this.playerBoxFocused ? 0xFF0B111A : 0xFF101722);
+        String val = selectedPlayer == null ? "" : selectedPlayer;
+        if (val.isEmpty() && !this.playerBoxFocused) {
+            graphics.text(font, font.plainSubstrByWidth("Player (click to type or pick v)...", bw - 8), bx + 4, by + 4, 0xFF64748B, false);
+        } else {
+            boolean blink = this.playerBoxFocused && ((System.currentTimeMillis() / 500L) & 1L) == 0L;
+            String shown = val;
+            while (font.width(shown) > bw - 12 && shown.length() > 1) {
+                shown = shown.substring(1);
+            }
+            graphics.text(font, shown + (blink ? "_" : ""), bx + 4, by + 4, 0xFFFFFFFF, false);
+        }
+    }
+
+    private void renderPlayerDropdown(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+        List<PlayerCandidate> list = playerCandidates();
+        int itemH = 16;
+        int maxVis = Math.min(7, list.size());
+        this.dropX = this.playerBoxX;
+        this.dropY = this.playerBoxY + this.playerBoxH + 2;
+        this.dropW = this.playerBoxW + 21;
+        this.dropH = maxVis * itemH + 4;
+        int maxScroll = Math.max(0, list.size() - maxVis);
+        if (this.dropdownScroll > maxScroll) this.dropdownScroll = maxScroll;
+
+        graphics.fill(this.dropX - 1, this.dropY - 1, this.dropX + this.dropW + 1, this.dropY + this.dropH + 1, 0xFF4CC9F0);
+        graphics.fill(this.dropX, this.dropY, this.dropX + this.dropW, this.dropY + this.dropH, 0xF50F141D);
+
+        for (int i = 0; i < maxVis; i++) {
+            int idx = this.dropdownScroll + i;
+            if (idx >= list.size()) break;
+            PlayerCandidate c = list.get(idx);
+            int iy = this.dropY + 2 + i * itemH;
+            boolean hov = mouseX >= this.dropX && mouseX < this.dropX + this.dropW && mouseY >= iy && mouseY < iy + itemH;
+            if (hov) {
+                graphics.fill(this.dropX + 1, iy, this.dropX + this.dropW - 1, iy + itemH, 0x662563EB);
+            }
+            int tx = this.dropX + 4;
+            if (!c.name.isEmpty()) {
+                PlayerSkin skin = Skins.skin(c.name);
+                PlayerFaceExtractor.extractRenderState(graphics, skin, tx, iy + 2, 12);
+                tx += 16;
+            }
+            String label = c.name.isEmpty() ? "(Any / Clear)" : c.name;
+            int tagW = font.width(c.tag) + 6;
+            graphics.text(font, font.plainSubstrByWidth(label, Math.max(30, this.dropW - (tx - this.dropX) - tagW)), tx, iy + 4, 0xFFE2E8F0, false);
+            graphics.text(font, c.tag, this.dropX + this.dropW - font.width(c.tag) - 4, iy + 4, c.tagCol, false);
+        }
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)
+            && mouseX >= this.dropX && mouseX < this.dropX + this.dropW
+            && mouseY >= this.dropY && mouseY < this.dropY + this.dropH) {
+            List<PlayerCandidate> list = playerCandidates();
+            int maxScroll = Math.max(0, list.size() - 7);
+            this.dropdownScroll = Math.max(0, Math.min(maxScroll, this.dropdownScroll + (scrollY > 0 ? -1 : 1)));
+            return true;
+        }
         if (!this.isMouseOver(mouseX, mouseY) || Config.get().chatDockCollapsed || activeTab != 0) {
             return false;
         }
@@ -832,17 +1002,50 @@ public final class ChatDockOverlay extends AbstractWidget {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         double mx = event.x();
         double my = event.y();
+
+        // Handle click inside open Player Dropdown first (even if it extends below dock bounds!)
+        if (this.playerDropdownOpen && (activeTab == 1 || activeTab == 2)
+            && mx >= this.dropX && mx < this.dropX + this.dropW
+            && my >= this.dropY && my < this.dropY + this.dropH) {
+            List<PlayerCandidate> list = playerCandidates();
+            int rel = (int)((my - (this.dropY + 2)) / 16);
+            int idx = this.dropdownScroll + rel;
+            if (rel >= 0 && idx < list.size()) {
+                selectedPlayer = list.get(idx).name;
+                this.playerDropdownOpen = false;
+                this.playerBoxFocused = false;
+                return true;
+            }
+        }
+
         if (!this.isMouseOver(mx, my)) {
+            this.playerBoxFocused = false;
+            this.playerDropdownOpen = false;
             return false;
         }
         boolean right = event.button() == 1;
         this.rebuildPills();
+
+        // Click inside editable Player input box
+        if (!Config.get().chatDockCollapsed && (activeTab == 1 || activeTab == 2)
+            && mx >= this.playerBoxX && mx < this.playerBoxX + this.playerBoxW
+            && my >= this.playerBoxY && my < this.playerBoxY + this.playerBoxH) {
+            if (right) {
+                selectedPlayer = "";
+            }
+            this.playerBoxFocused = true;
+            this.parent.setFocused(this);
+            return true;
+        }
+        this.playerBoxFocused = false;
+
         for (Pill p : this.pills) {
             if (p.hit(mx, my)) {
                 (right ? p.rightAction : p.leftAction).run();
                 return true;
             }
         }
+        this.playerDropdownOpen = false;
         if (!Config.get().chatDockCollapsed
             && mx >= this.getX() + this.getWidth() - 14 && mx <= this.getX() + this.getWidth()
             && my >= this.getY() + this.getHeight() - 14 && my <= this.getY() + this.getHeight()) {
@@ -920,6 +1123,54 @@ public final class ChatDockOverlay extends AbstractWidget {
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (!this.playerBoxFocused) {
+            return false;
+        }
+        int key = event.key();
+        if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+            this.playerBoxFocused = false;
+            this.playerDropdownOpen = false;
+            return true;
+        }
+        if (key == InputConstants.KEY_BACKSPACE) {
+            if (selectedPlayer != null && !selectedPlayer.isEmpty()) {
+                selectedPlayer = selectedPlayer.substring(0, selectedPlayer.length() - 1);
+            }
+            return true;
+        }
+        if (event.hasControlDown() && key == InputConstants.KEY_V) {
+            String clip = Minecraft.getInstance().keyboardHandler.getClipboard();
+            if (clip != null && !clip.isEmpty()) {
+                String clean = clip.strip().replaceAll("\\s+", "");
+                String cur = selectedPlayer == null ? "" : selectedPlayer;
+                selectedPlayer = (cur + clean).substring(0, Math.min(32, cur.length() + clean.length()));
+            }
+            return true;
+        }
+        if (event.hasControlDown() && key == InputConstants.KEY_A) {
+            selectedPlayer = "";
+            return true;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (!this.playerBoxFocused) {
+            return false;
+        }
+        int cp = event.codepoint();
+        if (cp >= 33 && cp != 127) {
+            String cur = selectedPlayer == null ? "" : selectedPlayer;
+            if (cur.length() < 32) {
+                selectedPlayer = cur + Character.toString(cp);
+            }
+        }
+        return true;
     }
 
     @Override
