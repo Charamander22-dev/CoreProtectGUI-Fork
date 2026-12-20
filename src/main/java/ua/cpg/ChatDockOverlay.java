@@ -13,13 +13,13 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public final class ChatDockOverlay extends AbstractWidget {
-    private static final int DOCK_W = 390;
-    private static final int HEADER_H = 17;
-    private static final int ACTIONS_H = 21;
-    private static final int PARAMS_H = 20;
-    private static final int ROW_H = 16;
-    private static final int MAX_VISIBLE_ROWS = 7;
+    private static final int DOCK_W = 360;
+    private static final int HEADER_H = 18;
+    private static final int TABS_H = 19;
+    private static final int ROW_H = 15;
+    private static final int MAX_VISIBLE_ROWS = 6;
 
+    private static final String[] TAB_NAMES = {"Rows", "Lookup", "Rollback", "Tools"};
     private static final List<String> TIMES = List.of("10m", "30m", "1h", "3h", "6h", "12h", "1d", "3d", "7d", "30d");
     private static final List<String> RADII = List.of("5", "10", "25", "50", "75", "100", "#global", "#worldedit");
     private static final List<String> ACTIONS = List.of("", "block", "+block", "-block", "container", "kill", "chat", "command");
@@ -38,8 +38,10 @@ public final class ChatDockOverlay extends AbstractWidget {
     private final int screenW;
     private final int screenH;
     private final List<Pill> pills = new ArrayList<>();
-    private final List<Pill> rowPills = new ArrayList<>();
-    private int scrollOffset;
+    private static int activeTab = 0;
+    private static String selectedPlayer = "";
+    private int selectedRowIdx = 0;
+    private int scrollOffset = 0;
     private boolean dragging;
     private double dragOffX;
     private double dragOffY;
@@ -55,6 +57,18 @@ public final class ChatDockOverlay extends AbstractWidget {
         this.parent = parent;
         this.screenW = screenW;
         this.screenH = screenH;
+        syncDefaultSelectedPlayer();
+    }
+
+    private void syncDefaultSelectedPlayer() {
+        Lookup lookup = CoreProtectGui.lastLookup();
+        if (lookup != null && !lookup.rows().isEmpty()) {
+            int idx = Math.clamp(this.selectedRowIdx, 0, lookup.rows().size() - 1);
+            String actor = lookup.rows().get(idx).entry().cleanActor();
+            if (actor != null && !actor.isBlank()) {
+                selectedPlayer = actor;
+            }
+        }
     }
 
     private static int computeHeight() {
@@ -62,10 +76,17 @@ public final class ChatDockOverlay extends AbstractWidget {
         if (cfg.chatDockCollapsed) {
             return HEADER_H;
         }
-        int rows = CoreProtectGui.lastRowCount();
-        int visibleRows = Math.min(rows, MAX_VISIBLE_ROWS);
-        int listH = visibleRows > 0 ? visibleRows * ROW_H + 14 : 0;
-        return HEADER_H + ACTIONS_H + PARAMS_H + listH;
+        return switch (activeTab) {
+            case 0 -> {
+                int rows = CoreProtectGui.lastRowCount();
+                int visibleRows = Math.max(1, Math.min(rows, MAX_VISIBLE_ROWS));
+                // header + tabs + rows + selected-row action bar + footer
+                yield HEADER_H + TABS_H + (visibleRows * ROW_H + 6) + 22 + 14;
+            }
+            case 1 -> HEADER_H + TABS_H + 74; // Lookup tab
+            case 2 -> HEADER_H + TABS_H + 96; // Rollback / Restore tab
+            default -> HEADER_H + TABS_H + 54; // Tools tab
+        };
     }
 
     private static int clampX(int x, int screenW) {
@@ -94,11 +115,10 @@ public final class ChatDockOverlay extends AbstractWidget {
     private static String cycle(List<String> list, String cur, int delta) {
         int idx = list.indexOf(cur);
         if (idx < 0) idx = 0;
-        int next = Math.floorMod(idx + delta, list.size());
-        return list.get(next);
+        return list.get(Math.floorMod(idx + delta, list.size()));
     }
 
-    private static String buildRowCmd(String verb, String actor, boolean preview) {
+    private static String buildCmd(String verb, String actor, boolean preview) {
         StringBuilder sb = new StringBuilder("co ").append(verb);
         if (actor != null && !actor.isBlank()) {
             sb.append(" u:").append(actor);
@@ -121,52 +141,46 @@ public final class ChatDockOverlay extends AbstractWidget {
         int x = this.getX();
         int y = this.getY();
 
-        // Header right-side toggles
+        // Header toggles
         int collapseW = 14;
         int collapseX = x + DOCK_W - collapseW - 3;
         this.pills.add(new Pill(
             cfg.chatDockCollapsed ? "+" : "-",
             cfg.chatDockCollapsed ? "Expand CoreProtect dock" : "Collapse CoreProtect dock",
-            collapseX, y + 2, collapseW, 13, 0xFF3A4454,
+            collapseX, y + 2, collapseW, 14, 0xFF3A4454,
             () -> {
                 cfg.chatDockCollapsed = !cfg.chatDockCollapsed;
                 cfg.save();
-                this.setHeight(computeHeight());
-                this.setY(clampY(this.getY(), this.screenH, this.getHeight()));
             }
         ));
 
         String quietLabel = cfg.nonIntrusiveMode ? "Quiet:ON" : "Auto:ON";
         int quietW = 50;
         int quietX = collapseX - quietW - 3;
-        int quietAccent = cfg.nonIntrusiveMode ? 0xFF1F6F50 : 0xFF9C5B19;
         this.pills.add(new Pill(
             quietLabel,
             cfg.nonIntrusiveMode
-                ? "Non-Intrusive Mode: ON\nKeeps CoreProtect in chat & never blurs/blinds your screen.\nClick to switch to classic Auto-Open."
-                : "Auto-Open Mode: ON\nOpens full CoreProtect window automatically.\nClick to switch to Non-Intrusive Mode.",
-            quietX, y + 2, quietW, 13, quietAccent,
+                ? "Non-Intrusive Mode: ON (never blurs screen)\nClick for classic Auto-Open"
+                : "Auto-Open Mode: ON\nClick for Non-Intrusive Mode",
+            quietX, y + 2, quietW, 14, cfg.nonIntrusiveMode ? 0xFF1F6F50 : 0xFF9C5B19,
             () -> {
                 cfg.nonIntrusiveMode = !cfg.nonIntrusiveMode;
                 cfg.save();
-                CoreProtectGui.notice(cfg.nonIntrusiveMode ? "CoreProtect: Non-Intrusive Mode ON" : "CoreProtect: Auto-Open Mode ON");
             }
         ));
 
         String popLabel = cfg.autoOpenChat ? "ChatPop:ON" : "ChatPop:OFF";
         int popW = 64;
         int popX = quietX - popW - 3;
-        int popAccent = cfg.autoOpenChat ? 0xFF235789 : 0xFF3A4454;
         this.pills.add(new Pill(
             popLabel,
             cfg.autoOpenChat
-                ? "Open Chat on lookup: ON\nInspecting/lookup opens Chat so this dock shows without blinding you."
-                : "Open Chat on lookup: OFF\nStay in-game; press T whenever you want to see the dock.",
-            popX, y + 2, popW, 13, popAccent,
+                ? "Open Chat on lookup: ON"
+                : "Open Chat on lookup: OFF",
+            popX, y + 2, popW, 14, cfg.autoOpenChat ? 0xFF235789 : 0xFF3A4454,
             () -> {
                 cfg.autoOpenChat = !cfg.autoOpenChat;
                 cfg.save();
-                CoreProtectGui.notice(cfg.autoOpenChat ? "CoreProtect: Open Chat on lookup ON" : "CoreProtect: Open Chat on lookup OFF");
             }
         ));
 
@@ -174,146 +188,254 @@ public final class ChatDockOverlay extends AbstractWidget {
             return;
         }
 
-        // Row 1: Main quick actions
-        int by = y + HEADER_H + 3;
-        int bh = 16;
+        // Tab Bar: Rows | Lookup | Rollback | Tools
+        int ty = y + HEADER_H + 2;
         int gap = 3;
-        int bx = x + 4;
         int avail = DOCK_W - 8;
-
+        int tabW = (avail - gap * (TAB_NAMES.length - 1)) / TAB_NAMES.length;
+        int tx = x + 4;
         int rows = CoreProtectGui.lastRowCount();
-        String[] labels = {
-            rows > 0 ? "Open(" + rows + ")" : "Open",
-            "Inspect",
-            "Lookup",
-            "Rollback",
-            "Restore",
-            "Undo",
-            "Cmds"
-        };
-        String[] tips = {
-            rows > 0 ? "Open full CoreProtect table (" + rows + " rows)" : "Open CoreProtect Commands menu",
-            "LClick: Toggle Inspector (/co i)\nRClick: Fill /co i in chat",
-            "LClick: Open Lookup GUI (" + activeTime() + ", r:" + activeRadius() + ")\nRClick: Fill /" + buildRowCmd("l", null, false),
-            "LClick: Open Rollback GUI (" + activeTime() + ", r:" + activeRadius() + ")\nRClick: Fill /" + buildRowCmd("rb", null, false),
-            "LClick: Open Restore GUI (" + activeTime() + ", r:" + activeRadius() + ")\nRClick: Fill /" + buildRowCmd("rs", null, false),
-            "Fill /co undo in chat (no autosend)",
-            "Open full CoreProtect Commands & Settings"
-        };
-        int[] accents = {
-            rows > 0 ? 0xFF1E6A8A : 0xFF2D3542,
-            0xFF2D3542,
-            0xFF2D4A68,
-            0xFF6B2D2D,
-            0xFF265C3A,
-            0xFF4B3D28,
-            0xFF2D3542
-        };
-        Runnable[] leftActions = {
-            CoreProtectGui::openLastOrHistory,
-            () -> sendCommand("co i"),
-            () -> Mc.setScreen(new LookupScreen(this.parent).prefill(null, activeTime(), activeRadius())),
-            () -> Mc.setScreen(new RollbackScreen(this.parent).prefill(null, activeTime(), activeRadius())),
-            () -> Mc.setScreen(new RestoreScreen(this.parent).prefill(null, activeTime(), activeRadius())),
-            () -> Mc.setScreen(new ChatScreen("/co undo", false)),
-            () -> Mc.setScreen(new CommandsScreen(this.parent))
-        };
-        Runnable[] rightActions = {
-            CoreProtectGui::openLastOrHistory,
-            () -> Mc.setScreen(new ChatScreen("/co i", false)),
-            () -> Mc.setScreen(new ChatScreen("/" + buildRowCmd("l", null, false), false)),
-            () -> Mc.setScreen(new ChatScreen("/" + buildRowCmd("rb", null, false), false)),
-            () -> Mc.setScreen(new ChatScreen("/" + buildRowCmd("rs", null, false), false)),
-            () -> Mc.setScreen(new ChatScreen("/co undo", false)),
-            () -> Mc.setScreen(new CommandsScreen(this.parent))
-        };
-
-        int totalGaps = gap * (labels.length - 1);
-        int each = (avail - totalGaps) / labels.length;
-        int extra = avail - totalGaps - each * labels.length;
-        for (int i = 0; i < labels.length; i++) {
-            int w = each + (i == 0 ? extra : 0);
-            this.pills.add(new Pill(labels[i], tips[i], bx, by, w, bh, accents[i], leftActions[i], rightActions[i]));
-            bx += w + gap;
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            int idx = i;
+            int w = (i == TAB_NAMES.length - 1) ? (x + DOCK_W - 4 - tx) : tabW;
+            String lbl = (i == 0 && rows > 0) ? ("Rows (" + rows + ")") : TAB_NAMES[i];
+            int accent = (activeTab == i) ? 0xFF1E6A8A : 0xFF242C38;
+            this.pills.add(new Pill(lbl, "Switch to " + TAB_NAMES[i] + " tab", tx, ty, w, 15, accent, () -> {
+                activeTab = idx;
+                this.scrollOffset = 0;
+            }));
+            tx += w + gap;
         }
 
-        // Row 2: Live Parameter Bar (Time, Radius, Action, Apply, Cancel)
-        int py = y + HEADER_H + ACTIONS_H + 2;
-        int ph = 15;
+        int bodyY = y + HEADER_H + TABS_H + 2;
+        switch (activeTab) {
+            case 0 -> buildRowsTabPills(x, bodyY, avail, gap);
+            case 1 -> buildLookupTabPills(x, bodyY, avail, gap);
+            case 2 -> buildRollbackTabPills(x, bodyY, avail, gap);
+            default -> buildToolsTabPills(x, bodyY, avail, gap);
+        }
+    }
+
+    private void buildRowsTabPills(int x, int bodyY, int avail, int gap) {
+        Lookup lookup = CoreProtectGui.lastLookup();
+        int rowCount = lookup != null ? lookup.rows().size() : 0;
+        int visible = Math.max(1, Math.min(rowCount, MAX_VISIBLE_ROWS));
+        String target = currentSelectedActor(lookup);
+
+        // Selected-row action bar BELOW the rows (never covers text!)
+        int barY = bodyY + visible * ROW_H + 5;
+        int bh = 16;
+        int bx = x + 4;
+
+        String copyLbl = target.isEmpty() ? "Copy User" : ("Copy: " + trim(target, 12));
+        String lookupCmd = buildCmd("l", target, false);
+        String prevCmd = buildCmd("rb", target, true);
+        String rbCmd = buildCmd("rb", target, false);
+        String rsCmd = buildCmd("rs", target, false);
+
+        int[] widths = {96, 48, 46, 48, 48, avail - (96 + 48 + 46 + 48 + 48 + gap * 5)};
+        String[] labels = {copyLbl, "Lookup", "Prev", "RB", "RS", "Full GUI"};
+        String[] tips = {
+            target.isEmpty() ? "Select a row first" : ("Copy username: " + target),
+            "LClick: Run /" + lookupCmd + "\nRClick: Fill in chat",
+            "LClick: Run /" + prevCmd + "\nRClick: Fill in chat",
+            "LClick: Fill /" + rbCmd + "\nRClick: Copy command",
+            "LClick: Fill /" + rsCmd + "\nRClick: Copy command",
+            "Open full CoreProtect table window"
+        };
+        int[] accents = {0xFF3E4C63, 0xFF2A5B84, 0xFF235789, 0xFF7A2E2E, 0xFF265C3A, 0xFF2D3542};
+        Runnable[] lefts = {
+            () -> { if (!target.isEmpty()) copyText(target); },
+            () -> sendCommand(lookupCmd),
+            () -> sendCommand(prevCmd),
+            () -> Mc.setScreen(new ChatScreen("/" + rbCmd, false)),
+            () -> Mc.setScreen(new ChatScreen("/" + rsCmd, false)),
+            CoreProtectGui::openLastOrHistory
+        };
+        Runnable[] rights = {
+            () -> { if (!target.isEmpty()) copyText(target); },
+            () -> Mc.setScreen(new ChatScreen("/" + lookupCmd, false)),
+            () -> Mc.setScreen(new ChatScreen("/" + prevCmd, false)),
+            () -> copyText("/" + rbCmd),
+            () -> copyText("/" + rsCmd),
+            CoreProtectGui::openLastOrHistory
+        };
+
+        for (int i = 0; i < labels.length; i++) {
+            this.pills.add(new Pill(labels[i], tips[i], bx, barY, widths[i], bh, accents[i], lefts[i], rights[i]));
+            bx += widths[i] + gap;
+        }
+
+        // Page navigation in footer if multi-page
+        if (lookup != null && lookup.totalPages() > 1) {
+            int footerY = barY + 20;
+            int cur = lookup.currentPage();
+            int tot = lookup.totalPages();
+            String prevPageCmd = cur > 1 ? lookup.commandForPage(cur - 1) : null;
+            String nextPageCmd = cur < tot ? lookup.commandForPage(cur + 1) : null;
+            if (prevPageCmd == null && cur > 1) prevPageCmd = "co l " + (cur - 1);
+            if (nextPageCmd == null && cur < tot) nextPageCmd = "co l " + (cur + 1);
+            String prevClean = prevPageCmd != null ? prevPageCmd.replaceFirst("^/+", "") : null;
+            String nextClean = nextPageCmd != null ? nextPageCmd.replaceFirst("^/+", "") : null;
+
+            int navX = x + DOCK_W - 44;
+            if (prevClean != null) {
+                this.pills.add(new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 12, 0xFF283447, () -> {
+                    this.scrollOffset = 0;
+                    sendCommand(prevClean);
+                }));
+            }
+            if (nextClean != null) {
+                this.pills.add(new Pill(">", "Next page (" + (cur + 1) + "/" + tot + ")\n/" + nextClean, navX + 20, footerY - 1, 18, 12, 0xFF283447, () -> {
+                    this.scrollOffset = 0;
+                    sendCommand(nextClean);
+                }));
+            }
+        }
+    }
+
+    private void buildParamRow(int x, int y, int avail, int gap) {
+        Config cfg = Config.get();
         int px = x + 4;
+        int ph = 18;
+        int w1 = (avail - gap * 3) / 4;
+        int w4 = avail - (w1 * 3 + gap * 3);
 
-        String tLbl = "Time: " + activeTime();
-        String rLbl = "Rad: " + activeRadius();
-        String aLbl = "Act: " + (activeAction().isEmpty() ? "all" : activeAction());
-
-        int tW = 74;
-        int rW = 92;
-        int aW = 88;
-        int applyW = 54;
-        int cancelW = avail - (tW + rW + aW + applyW + gap * 4);
+        String target = selectedPlayer == null ? "" : selectedPlayer;
+        this.pills.add(new Pill(
+            target.isEmpty() ? "User: Any" : ("u:" + trim(target, 9)),
+            target.isEmpty()
+                ? "Target user: Any\nSelect a row in Rows tab to target a player"
+                : ("Target user: " + target + "\nLClick: Copy username\nRClick: Clear target"),
+            px, y, w1, ph, target.isEmpty() ? 0xFF283447 : 0xFF2E5470,
+            () -> { if (!target.isEmpty()) copyText(target); },
+            () -> selectedPlayer = ""
+        ));
+        px += w1 + gap;
 
         this.pills.add(new Pill(
-            tLbl,
+            "Time: " + activeTime(),
             "Duration (t:" + activeTime() + ")\nLClick: Next (" + cycle(TIMES, activeTime(), 1) + ")\nRClick: Prev (" + cycle(TIMES, activeTime(), -1) + ")",
-            px, py, tW, ph, 0xFF283447,
-            () -> {
-                cfg.dockTime = cycle(TIMES, activeTime(), 1);
-                cfg.save();
-            },
-            () -> {
-                cfg.dockTime = cycle(TIMES, activeTime(), -1);
-                cfg.save();
+            px, y, w1, ph, 0xFF283447,
+            () -> { cfg.dockTime = cycle(TIMES, activeTime(), 1); cfg.save(); },
+            () -> { cfg.dockTime = cycle(TIMES, activeTime(), -1); cfg.save(); }
+        ));
+        px += w1 + gap;
+
+        this.pills.add(new Pill(
+            "Rad: " + activeRadius(),
+            "Radius (r:" + activeRadius() + ", max 100 or #global)\nLClick: Next (" + cycle(RADII, activeRadius(), 1) + ")\nRClick: Prev (" + cycle(RADII, activeRadius(), -1) + ")",
+            px, y, w1, ph, 0xFF283447,
+            () -> { cfg.dockRadius = cycle(RADII, activeRadius(), 1); cfg.save(); },
+            () -> { cfg.dockRadius = cycle(RADII, activeRadius(), -1); cfg.save(); }
+        ));
+        px += w1 + gap;
+
+        String nextA = cycle(ACTIONS, activeAction(), 1);
+        String prevA = cycle(ACTIONS, activeAction(), -1);
+        this.pills.add(new Pill(
+            "Act: " + (activeAction().isEmpty() ? "all" : activeAction()),
+            "Action filter\nLClick: Next (" + (nextA.isEmpty() ? "all" : nextA) + ")\nRClick: Prev (" + (prevA.isEmpty() ? "all" : prevA) + ")",
+            px, y, w4, ph, 0xFF283447,
+            () -> { cfg.dockAction = nextA; cfg.save(); },
+            () -> { cfg.dockAction = prevA; cfg.save(); }
+        ));
+    }
+
+    private void buildLookupTabPills(int x, int bodyY, int avail, int gap) {
+        buildParamRow(x, bodyY + 2, avail, gap);
+
+        String cmd = buildCmd("l", selectedPlayer, false);
+        int ay = bodyY + 24;
+        int ah = 18;
+        int w = (avail - gap * 3) / 4;
+        int w4 = avail - (w * 3 + gap * 3);
+        int bx = x + 4;
+
+        this.pills.add(new Pill("Run Lookup", "Run /" + cmd, bx, ay, w, ah, 0xFF1E6A8A, () -> sendCommand(cmd)));
+        bx += w + gap;
+        this.pills.add(new Pill("Fill Chat", "Open chat with /" + cmd, bx, ay, w, ah, 0xFF2D4A68, () -> Mc.setScreen(new ChatScreen("/" + cmd, false))));
+        bx += w + gap;
+        this.pills.add(new Pill("Copy Cmd", "Copy /" + cmd, bx, ay, w, ah, 0xFF3A4454, () -> copyText("/" + cmd)));
+        bx += w + gap;
+        this.pills.add(new Pill("Full Form", "Open full Lookup GUI prefilled", bx, ay, w4, ah, 0xFF2D3542,
+            () -> Mc.setScreen(new LookupScreen(this.parent).prefill(selectedPlayer, activeTime(), activeRadius()))));
+    }
+
+    private void buildRollbackTabPills(int x, int bodyY, int avail, int gap) {
+        buildParamRow(x, bodyY + 2, avail, gap);
+
+        String prevCmd = buildCmd("rb", selectedPlayer, true);
+        String rbCmd = buildCmd("rb", selectedPlayer, false);
+        String rsCmd = buildCmd("rs", selectedPlayer, false);
+
+        int r1 = bodyY + 24;
+        int ah = 18;
+        int w = (avail - gap * 3) / 4;
+        int w4 = avail - (w * 3 + gap * 3);
+        int bx = x + 4;
+
+        this.pills.add(new Pill("Preview", "LClick: Run /" + prevCmd + "\nRClick: Fill in chat", bx, r1, w, ah, 0xFF235789,
+            () -> sendCommand(prevCmd), () -> Mc.setScreen(new ChatScreen("/" + prevCmd, false))));
+        bx += w + gap;
+        this.pills.add(new Pill("Rollback", "LClick: Fill /" + rbCmd + "\nRClick: Copy command", bx, r1, w, ah, 0xFF7A2E2E,
+            () -> Mc.setScreen(new ChatScreen("/" + rbCmd, false)), () -> copyText("/" + rbCmd)));
+        bx += w + gap;
+        this.pills.add(new Pill("Restore", "LClick: Fill /" + rsCmd + "\nRClick: Copy command", bx, r1, w, ah, 0xFF265C3A,
+            () -> Mc.setScreen(new ChatScreen("/" + rsCmd, false)), () -> copyText("/" + rsCmd)));
+        bx += w + gap;
+        this.pills.add(new Pill("Copy Cmd", "LClick: Copy /" + rbCmd + "\nRClick: Copy /" + rsCmd, bx, r1, w4, ah, 0xFF3A4454,
+            () -> copyText("/" + rbCmd), () -> copyText("/" + rsCmd)));
+
+        int r2 = r1 + 22;
+        bx = x + 4;
+        this.pills.add(new Pill("Apply", "Fill /co apply in chat (no autosend)", bx, r2, w, ah, 0xFF215E40,
+            () -> Mc.setScreen(new ChatScreen("/co apply", false))));
+        bx += w + gap;
+        this.pills.add(new Pill("Cancel", "Run /co cancel", bx, r2, w, ah, 0xFF5C2B2B, () -> sendCommand("co cancel")));
+        bx += w + gap;
+        this.pills.add(new Pill("Undo", "Fill /co undo in chat (no autosend)", bx, r2, w, ah, 0xFF4B3D28,
+            () -> Mc.setScreen(new ChatScreen("/co undo", false))));
+        bx += w + gap;
+        this.pills.add(new Pill("Full Form", "Open full Rollback GUI prefilled", bx, r2, w4, ah, 0xFF2D3542,
+            () -> Mc.setScreen(new RollbackScreen(this.parent).prefill(selectedPlayer, activeTime(), activeRadius()))));
+    }
+
+    private void buildToolsTabPills(int x, int bodyY, int avail, int gap) {
+        int r1 = bodyY + 4;
+        int ah = 18;
+        int w = (avail - gap * 2) / 3;
+        int w3 = avail - (w * 2 + gap * 2);
+        int bx = x + 4;
+
+        this.pills.add(new Pill("Inspect (/co i)", "Toggle CoreProtect Inspector", bx, r1, w, ah, 0xFF2D4A68, () -> sendCommand("co i")));
+        bx += w + gap;
+        this.pills.add(new Pill("Near (/co near)", "Lookup nearby block changes", bx, r1, w, ah, 0xFF2D4A68, () -> sendCommand("co near")));
+        bx += w + gap;
+        this.pills.add(new Pill("Status", "Run /co status in chat", bx, r1, w3, ah, 0xFF2D3542, () -> sendCommand("co status")));
+
+        int r2 = r1 + 22;
+        bx = x + 4;
+        this.pills.add(new Pill("Full Table", "Open full CoreProtectGUI table", bx, r2, w, ah, 0xFF1E6A8A, CoreProtectGui::openLastOrHistory));
+        bx += w + gap;
+        this.pills.add(new Pill("Commands", "Open all CoreProtect commands", bx, r2, w, ah, 0xFF2D3542, () -> Mc.setScreen(new CommandsScreen(this.parent))));
+        bx += w + gap;
+        this.pills.add(new Pill("Settings", "Open CoreProtectGUI settings", bx, r2, w3, ah, 0xFF2D3542, () -> Mc.setScreen(new ConfigScreen(this.parent))));
+    }
+
+    private String currentSelectedActor(Lookup lookup) {
+        if (lookup != null && !lookup.rows().isEmpty()) {
+            int idx = Math.clamp(this.selectedRowIdx, 0, lookup.rows().size() - 1);
+            String actor = lookup.rows().get(idx).entry().cleanActor();
+            if (actor != null && !actor.isBlank()) {
+                return actor;
             }
-        ));
-        px += tW + gap;
+        }
+        return selectedPlayer == null ? "" : selectedPlayer;
+    }
 
-        this.pills.add(new Pill(
-            rLbl,
-            "Radius (r:" + activeRadius() + ", server max 100 or #global)\nLClick: Next (" + cycle(RADII, activeRadius(), 1) + ")\nRClick: Prev (" + cycle(RADII, activeRadius(), -1) + ")",
-            px, py, rW, ph, 0xFF283447,
-            () -> {
-                cfg.dockRadius = cycle(RADII, activeRadius(), 1);
-                cfg.save();
-            },
-            () -> {
-                cfg.dockRadius = cycle(RADII, activeRadius(), -1);
-                cfg.save();
-            }
-        ));
-        px += rW + gap;
-
-        String nextAct = cycle(ACTIONS, activeAction(), 1);
-        String prevAct = cycle(ACTIONS, activeAction(), -1);
-        this.pills.add(new Pill(
-            aLbl,
-            "Action filter (" + (activeAction().isEmpty() ? "all" : "a:" + activeAction()) + ")\nLClick: Next (" + (nextAct.isEmpty() ? "all" : nextAct) + ")\nRClick: Prev (" + (prevAct.isEmpty() ? "all" : prevAct) + ")",
-            px, py, aW, ph, 0xFF283447,
-            () -> {
-                cfg.dockAction = nextAct;
-                cfg.save();
-            },
-            () -> {
-                cfg.dockAction = prevAct;
-                cfg.save();
-            }
-        ));
-        px += aW + gap;
-
-        this.pills.add(new Pill(
-            "Apply",
-            "Apply active #preview rollback/restore\nFills /co apply in chat (no autosend)",
-            px, py, applyW, ph, 0xFF215E40,
-            () -> Mc.setScreen(new ChatScreen("/co apply", false))
-        ));
-        px += applyW + gap;
-
-        this.pills.add(new Pill(
-            "Cancel",
-            "Cancel active #preview\nLClick: Run /co cancel\nRClick: Fill /co cancel in chat",
-            px, py, cancelW, ph, 0xFF5C2B2B,
-            () -> sendCommand("co cancel"),
-            () -> Mc.setScreen(new ChatScreen("/co cancel", false))
-        ));
+    private static String trim(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     private static void sendCommand(String cmd) {
@@ -337,7 +459,6 @@ public final class ChatDockOverlay extends AbstractWidget {
             this.setY(clampY(this.getY(), this.screenH, desiredH));
         }
         this.rebuildPills();
-        this.rowPills.clear();
 
         int x = this.getX();
         int y = this.getY();
@@ -346,17 +467,17 @@ public final class ChatDockOverlay extends AbstractWidget {
         Font font = Minecraft.getInstance().font;
 
         graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xCC4CC9F0);
-        graphics.fill(x, y, x + w, y + h, 0xD8141820);
-        graphics.fill(x, y, x + w, y + HEADER_H, 0xEE1C2330);
+        graphics.fill(x, y, x + w, y + h, 0xE2141820);
+        graphics.fill(x, y, x + w, y + HEADER_H, 0xF21C2330);
         if (!cfg.chatDockCollapsed) {
             graphics.fill(x, y + HEADER_H, x + w, y + HEADER_H + 1, 0x804CC9F0);
         }
 
         int rows = CoreProtectGui.lastRowCount();
         String title = "CoreProtect";
-        graphics.text(font, title, x + 5, y + 4, 0xFF4CC9F0, false);
+        graphics.text(font, title, x + 5, y + 5, 0xFF4CC9F0, false);
         String badge = rows > 0 ? ("· " + rows + " rows") : "· ready";
-        graphics.text(font, badge, x + 5 + font.width(title) + 4, y + 4, rows > 0 ? 0xFF8BE9FD : 0xFF8892A0, false);
+        graphics.text(font, badge, x + 5 + font.width(title) + 4, y + 5, rows > 0 ? 0xFF8BE9FD : 0xFF8892A0, false);
 
         String hoveredTip = null;
         for (Pill p : this.pills) {
@@ -368,159 +489,81 @@ public final class ChatDockOverlay extends AbstractWidget {
         }
 
         if (!cfg.chatDockCollapsed) {
-            Lookup lookup = CoreProtectGui.lastLookup();
-            if (lookup != null && !lookup.rows().isEmpty()) {
-                List<Row> list = lookup.rows();
-                int maxScroll = Math.max(0, list.size() - MAX_VISIBLE_ROWS);
-                if (this.scrollOffset > maxScroll) {
-                    this.scrollOffset = maxScroll;
-                }
-
-                int listTop = y + HEADER_H + ACTIONS_H + PARAMS_H;
-                graphics.fill(x, listTop, x + w, listTop + 1, 0x504CC9F0);
-                int visible = Math.min(list.size(), MAX_VISIBLE_ROWS);
-
-                for (int i = 0; i < visible; i++) {
-                    int idx = this.scrollOffset + i;
-                    if (idx >= list.size()) {
-                        break;
-                    }
-                    Row row = list.get(idx);
-                    LogEntry e = row.entry();
-                    int ry = listTop + 2 + i * ROW_H;
-                    boolean hovered = mouseX >= x + 2 && mouseX < x + w - 2 && mouseY >= ry && mouseY < ry + ROW_H;
-                    if (hovered) {
-                        graphics.fill(x + 2, ry, x + w - 2, ry + ROW_H, 0x552E4A66);
-                    } else if (i % 2 == 1) {
-                        graphics.fill(x + 2, ry, x + w - 2, ry + ROW_H, 0x22FFFFFF);
-                    }
-
-                    String age = formatAge(e);
-                    String sign = e.added() ? "+" : "-";
-                    int signCol = e.added() ? 0xFF50FA7B : 0xFFFF5555;
-                    String actor = e.cleanActor();
-                    String item = row.displayName().getString();
-                    String line = actor + " " + e.verb() + " " + item;
-
-                    int tx = x + 5;
-                    graphics.text(font, age, tx, ry + 4, 0xFF94A3B8, false);
-                    tx += font.width(age) + 4;
-                    graphics.text(font, sign, tx, ry + 4, signCol, false);
-                    tx += font.width(sign) + 4;
-
-                    int rightReserve = hovered ? 164 : 6;
-                    int maxTextW = Math.max(30, (x + w - rightReserve) - tx);
-                    String clipped = font.plainSubstrByWidth(line, maxTextW);
-                    graphics.text(font, clipped, tx, ry + 4, 0xFFE2E8F0, false);
-
-                    if (hovered && actor != null && !actor.isBlank()) {
-                        String lookupCmd = buildRowCmd("l", actor, false);
-                        String prevCmd = buildRowCmd("rb", actor, true);
-                        String rbCmd = buildRowCmd("rb", actor, false);
-                        String rsCmd = buildRowCmd("rs", actor, false);
-
-                        int px = x + w - 162;
-                        Pill pUser = new Pill("User", "Copy username: " + actor, px, ry + 1, 28, 14, 0xFF3E4C63, () -> copyText(actor));
-                        Pill pLook = new Pill(
-                            "L",
-                            "Lookup " + actor + "\nLClick: Run /" + lookupCmd + "\nRClick: Fill in chat",
-                            px + 30, ry + 1, 16, 14, 0xFF2A5B84,
-                            () -> sendCommand(lookupCmd),
-                            () -> Mc.setScreen(new ChatScreen("/" + lookupCmd, false))
-                        );
-                        Pill pPrev = new Pill(
-                            "Prev",
-                            "Preview Rollback (#preview)\nLClick: Run /" + prevCmd + "\nRClick: Fill in chat",
-                            px + 48, ry + 1, 28, 14, 0xFF235789,
-                            () -> sendCommand(prevCmd),
-                            () -> Mc.setScreen(new ChatScreen("/" + prevCmd, false))
-                        );
-                        Pill pRb = new Pill(
-                            "RB",
-                            "Rollback\nLClick: Fill /" + rbCmd + "\nRClick: Copy command",
-                            px + 78, ry + 1, 24, 14, 0xFF7A2E2E,
-                            () -> Mc.setScreen(new ChatScreen("/" + rbCmd, false)),
-                            () -> copyText("/" + rbCmd)
-                        );
-                        Pill pRs = new Pill(
-                            "RS",
-                            "Restore\nLClick: Fill /" + rsCmd + "\nRClick: Copy command",
-                            px + 104, ry + 1, 24, 14, 0xFF265C3A,
-                            () -> Mc.setScreen(new ChatScreen("/" + rsCmd, false)),
-                            () -> copyText("/" + rsCmd)
-                        );
-                        Pill pCp = new Pill(
-                            "CP",
-                            "Copy Command\nLClick: Copy /" + rbCmd + "\nRClick: Copy /" + rsCmd,
-                            px + 130, ry + 1, 28, 14, 0xFF3A4454,
-                            () -> copyText("/" + rbCmd),
-                            () -> copyText("/" + rsCmd)
-                        );
-
-                        Pill[] rPills = {pUser, pLook, pPrev, pRb, pRs, pCp};
-                        boolean pillHit = false;
-                        for (Pill rp : rPills) {
-                            this.rowPills.add(rp);
-                            boolean hit = rp.hit(mouseX, mouseY);
-                            drawPill(graphics, font, rp, hit);
-                            if (hit) {
-                                hoveredTip = rp.tooltip;
-                                pillHit = true;
-                            }
-                        }
-                        if (!pillHit) {
-                            hoveredTip = age + " ago · " + line + "\nLClick: Open full table\nRClick: Fill /" + rbCmd;
-                        }
-                    }
-                }
-
-                int footerY = listTop + 2 + visible * ROW_H + 1;
-                if (lookup.totalPages() > 1) {
-                    int cur = lookup.currentPage();
-                    int tot = lookup.totalPages();
-                    String prevPageCmd = cur > 1 ? lookup.commandForPage(cur - 1) : null;
-                    String nextPageCmd = cur < tot ? lookup.commandForPage(cur + 1) : null;
-                    if (prevPageCmd == null && cur > 1) prevPageCmd = "co l " + (cur - 1);
-                    if (nextPageCmd == null && cur < tot) nextPageCmd = "co l " + (cur + 1);
-                    String prevClean = prevPageCmd != null ? prevPageCmd.replaceFirst("^/+", "") : null;
-                    String nextClean = nextPageCmd != null ? nextPageCmd.replaceFirst("^/+", "") : null;
-
-                    int navX = x + w - 42;
-                    if (prevClean != null) {
-                        Pill pPrevPage = new Pill("<", "Previous page (" + (cur - 1) + "/" + tot + ")\n/" + prevClean, navX, footerY - 1, 18, 11, 0xFF283447, () -> {
-                            this.scrollOffset = 0;
-                            sendCommand(prevClean);
-                        });
-                        this.rowPills.add(pPrevPage);
-                        boolean hit = pPrevPage.hit(mouseX, mouseY);
-                        drawPill(graphics, font, pPrevPage, hit);
-                        if (hit) hoveredTip = pPrevPage.tooltip;
-                    }
-                    if (nextClean != null) {
-                        Pill pNextPage = new Pill(">", "Next page (" + (cur + 1) + "/" + tot + ")\n/" + nextClean, navX + 20, footerY - 1, 18, 11, 0xFF283447, () -> {
-                            this.scrollOffset = 0;
-                            sendCommand(nextClean);
-                        });
-                        this.rowPills.add(pNextPage);
-                        boolean hit = pNextPage.hit(mouseX, mouseY);
-                        drawPill(graphics, font, pNextPage, hit);
-                        if (hit) hoveredTip = pNextPage.tooltip;
-                    }
-
-                    String hint = "Page " + cur + "/" + tot + " · Hover buttons for commands · LClick/RClick Time & Rad";
-                    graphics.text(font, font.plainSubstrByWidth(hint, w - 52), x + 5, footerY, 0xFF8BE9FD, false);
-                } else {
-                    String hint = list.size() > MAX_VISIBLE_ROWS
-                        ? ("Scroll " + (this.scrollOffset + 1) + "-" + Math.min(list.size(), this.scrollOffset + visible) + "/" + list.size() + " · User=Copy · L=Lookup · Prev=#preview · RB/RS=Fill")
-                        : "Hover any button for command · LClick/RClick Time & Rad to change";
-                    graphics.text(font, font.plainSubstrByWidth(hint, w - 10), x + 5, footerY, 0xFF7B8794, false);
-                }
+            int bodyY = y + HEADER_H + TABS_H + 2;
+            if (activeTab == 0) {
+                hoveredTip = renderRowsBody(graphics, font, x, bodyY, w, mouseX, mouseY, hoveredTip);
+            } else if (activeTab == 1) {
+                String preview = "/" + buildCmd("l", selectedPlayer, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 48, 0xFF8BE9FD, false);
+            } else if (activeTab == 2) {
+                String preview = "/" + buildCmd("rb", selectedPlayer, false);
+                graphics.text(font, font.plainSubstrByWidth(preview, w - 12), x + 6, bodyY + 70, 0xFF8BE9FD, false);
             }
         }
 
+        // Draw tooltip cleanly BELOW or ABOVE the dock so it NEVER covers the buttons/rows!
         if (hoveredTip != null) {
-            Draw.tooltipNow(graphics, font, Component.literal(hoveredTip), mouseX, mouseY);
+            int tipY = (y + h + 46 < this.screenH) ? (y + h + 14) : Math.max(14, y - 14);
+            Draw.tooltipNow(graphics, font, Component.literal(hoveredTip), Math.min(mouseX, x + w - 120), tipY);
         }
+    }
+
+    private String renderRowsBody(GuiGraphicsExtractor graphics, Font font, int x, int bodyY, int w, int mouseX, int mouseY, String hoveredTip) {
+        Lookup lookup = CoreProtectGui.lastLookup();
+        if (lookup == null || lookup.rows().isEmpty()) {
+            graphics.text(font, "No lookup yet — click Tools -> Inspect (/co i)", x + 6, bodyY + 4, 0xFF8892A0, false);
+            return hoveredTip;
+        }
+
+        List<Row> list = lookup.rows();
+        this.selectedRowIdx = Math.clamp(this.selectedRowIdx, 0, list.size() - 1);
+        int maxScroll = Math.max(0, list.size() - MAX_VISIBLE_ROWS);
+        if (this.scrollOffset > maxScroll) this.scrollOffset = maxScroll;
+        int visible = Math.min(list.size(), MAX_VISIBLE_ROWS);
+
+        for (int i = 0; i < visible; i++) {
+            int idx = this.scrollOffset + i;
+            if (idx >= list.size()) break;
+            Row row = list.get(idx);
+            LogEntry e = row.entry();
+            int ry = bodyY + 2 + i * ROW_H;
+            boolean selected = (idx == this.selectedRowIdx);
+            boolean hovered = mouseX >= x + 3 && mouseX < x + w - 3 && mouseY >= ry && mouseY < ry + ROW_H;
+
+            if (selected) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x662563EB);
+                graphics.fill(x + 3, ry, x + 5, ry + ROW_H, 0xFF4CC9F0);
+            } else if (hovered) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x44FFFFFF);
+            } else if (i % 2 == 1) {
+                graphics.fill(x + 3, ry, x + w - 3, ry + ROW_H, 0x1AFFFFFF);
+            }
+
+            String age = formatAge(e);
+            String sign = e.added() ? "+" : "-";
+            int signCol = e.added() ? 0xFF50FA7B : 0xFFFF5555;
+            String actor = e.cleanActor();
+            String item = row.displayName().getString();
+            String line = actor + " " + e.verb() + " " + item;
+
+            int tx = x + 7;
+            graphics.text(font, age, tx, ry + 3, 0xFF94A3B8, false);
+            tx += font.width(age) + 4;
+            graphics.text(font, sign, tx, ry + 3, signCol, false);
+            tx += font.width(sign) + 4;
+            graphics.text(font, font.plainSubstrByWidth(line, Math.max(40, (x + w - 8) - tx)), tx, ry + 3, 0xFFE2E8F0, false);
+
+            if (hovered && hoveredTip == null) {
+                hoveredTip = "Click to select " + actor + " · Double-click to copy username";
+            }
+        }
+
+        int footerY = bodyY + visible * ROW_H + 25;
+        String hint = lookup.totalPages() > 1
+            ? ("Page " + lookup.currentPage() + "/" + lookup.totalPages() + " · Selected: " + currentSelectedActor(lookup))
+            : ("Selected: " + currentSelectedActor(lookup) + " · Time:" + activeTime() + " Rad:" + activeRadius());
+        graphics.text(font, font.plainSubstrByWidth(hint, w - 54), x + 5, footerY, 0xFF8BE9FD, false);
+        return hoveredTip;
     }
 
     private static String formatAge(LogEntry e) {
@@ -549,7 +592,7 @@ public final class ChatDockOverlay extends AbstractWidget {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (!this.isMouseOver(mouseX, mouseY) || Config.get().chatDockCollapsed) {
+        if (!this.isMouseOver(mouseX, mouseY) || Config.get().chatDockCollapsed || activeTab != 0) {
             return false;
         }
         Lookup lookup = CoreProtectGui.lastLookup();
@@ -576,31 +619,26 @@ public final class ChatDockOverlay extends AbstractWidget {
                 return true;
             }
         }
-        for (Pill p : this.rowPills) {
-            if (p.hit(mx, my)) {
-                (right ? p.rightAction : p.leftAction).run();
-                return true;
-            }
-        }
         if (my >= this.getY() && my < this.getY() + HEADER_H) {
             this.dragging = true;
             this.dragOffX = mx - this.getX();
             this.dragOffY = my - this.getY();
             return true;
         }
-        if (!Config.get().chatDockCollapsed) {
+        if (!Config.get().chatDockCollapsed && activeTab == 0) {
             Lookup lookup = CoreProtectGui.lastLookup();
-            int listTop = this.getY() + HEADER_H + ACTIONS_H + PARAMS_H + 2;
+            int listTop = this.getY() + HEADER_H + TABS_H + 4;
             if (lookup != null && !lookup.rows().isEmpty() && my >= listTop) {
                 int rel = (int)((my - listTop) / ROW_H);
                 int idx = this.scrollOffset + rel;
                 if (rel >= 0 && rel < MAX_VISIBLE_ROWS && idx < lookup.rows().size()) {
-                    Row row = lookup.rows().get(idx);
-                    if (right) {
-                        String rb = buildRowCmd("rb", row.entry().cleanActor(), false);
-                        Mc.setScreen(new ChatScreen("/" + rb, false));
-                    } else {
-                        CoreProtectGui.openLastOrHistory();
+                    this.selectedRowIdx = idx;
+                    String actor = lookup.rows().get(idx).entry().cleanActor();
+                    if (actor != null && !actor.isBlank()) {
+                        selectedPlayer = actor;
+                        if (doubled) {
+                            copyText(actor);
+                        }
                     }
                     return true;
                 }
